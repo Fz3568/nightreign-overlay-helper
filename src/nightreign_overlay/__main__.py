@@ -13,6 +13,7 @@ from nightreign_overlay.core.crash_diagnostics import record_fatal_tracebacks
 from nightreign_overlay.core.log import get_logger, setup_logging
 from nightreign_overlay.core.paths import DATA_DIR_ENV, log_dir
 from nightreign_overlay.meta import APP_ID, APP_NAME, APP_VERSION
+from nightreign_overlay.platforms.autostart import AUTOSTART_FLAG
 
 # __name__ is "__main__" when started with -m; use the application logger in either case.
 log = get_logger("nightreign_overlay.startup")
@@ -21,6 +22,12 @@ log = get_logger("nightreign_overlay.startup")
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog=APP_ID, description=APP_NAME)
     parser.add_argument("--minimized", action="store_true", help="start hidden in the system tray")
+    parser.add_argument(
+        AUTOSTART_FLAG,
+        dest="autostart",
+        action="store_true",
+        help="started at logon: stay hidden in the tray and wait for the game to launch",
+    )
     parser.add_argument("--data-dir", help=f"directory for settings and logs (also via ${DATA_DIR_ENV})")
     parser.add_argument("--debug", action="store_true", help="force DEBUG logging")
     # Qt consumes its own options (e.g. -platform); ignore anything we do not know.

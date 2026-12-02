@@ -63,6 +63,9 @@ settings:
     invalid: 请输入有效的地图 ID
     not_found: 未找到该地图 ID
     done: "地图 #{id}"
+  show_overlay:
+    title: 显示地图信息悬浮窗
+    content: 关闭后不显示地图信息与操纵栏，但仍在后台识别地图；商店速查依靠它判断大空洞。完全停用请使用首页开关
   force_display:
     title: 强制显示悬浮窗
     content: 因某些原因无法识别时，可以通过该选项强制打开悬浮窗，进行手动筛选；仍然需要预先标定地图区域

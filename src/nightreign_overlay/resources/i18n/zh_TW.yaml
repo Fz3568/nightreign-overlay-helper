@@ -105,6 +105,22 @@ settings:
   start_minimized:
     title: 啟動時最小化
     content: 啟動後僅顯示系統匣圖示，不開啟主介面
+  game_detection:
+    title: 啟動與遊戲偵測
+  launch_with_game:
+    title: 隨黑夜君臨自動啟動
+    content: 開機登入後在系統匣中靜默等待，遊戲啟動時自動開始識別；透過工作排程器以系統管理員權限啟動，不會跳出授權提示
+  only_while_game_running:
+    title: 僅在遊戲執行時運作
+    content: 遊戲未執行時隱藏所有懸浮窗，並暫停截圖、識別與快捷鍵，幾乎不佔用資源；遊戲啟動後自動恢復，並重新識別地圖與計時
+  notify_game_detected:
+    title: 遊戲啟動／關閉時通知
+    content: 偵測到黑夜君臨啟動或關閉時顯示系統匣通知
+  quick_toggles:
+    title: 快速開關
+    item: "{name}"
+    content: 也可在系統匣選單或懸浮窗右鍵選單中開關；可設定全域快捷鍵，在遊戲中一鍵開關
+    display_content: 關閉時只隱藏地圖資訊懸浮窗，背景仍識別地圖（商店速查依靠它判斷大空洞）；也可在系統匣選單或懸浮窗右鍵選單中開關。完全停用請使用首頁開關
   debug_images:
     title: 儲存除錯圖片
     content: 儲存近期辨識圖片與資料，供問題回報使用
@@ -263,6 +279,12 @@ updates:
   checking: 正在檢查…
   history_limited: 目前更新來源僅提供近期版本。完整歷史請透過 GitHub / Gitee / CNB 連結查看。
 
+game_detection:
+  launched: 偵測到黑夜君臨已啟動，懸浮窗與識別已開始運作
+  closed: 黑夜君臨已關閉，助手在系統匣中等待下次啟動
+autostart:
+  failed_title: 無法設定自動啟動
+  failed_content: 建立或刪除排程工作失敗，請確認以系統管理員身分執行本程式後重試；詳情見日誌
 recovery_stopped:
   title: 通訊恢復已停止
   content: 無法正常恢復，請手動查看並解除封鎖

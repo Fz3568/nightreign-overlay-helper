@@ -27,8 +27,8 @@ from PyQt6.QtGui import (
     QPainter,
     QPaintEvent,
 )
-from PyQt6.QtWidgets import QWidget
-from qfluentwidgets import Action, FluentIcon, RoundMenu
+from PyQt6.QtWidgets import QMenu, QWidget
+from qfluentwidgets import Action, CheckableMenu, FluentIcon
 
 from nightreign_overlay.core.app_config import AppConfig
 from nightreign_overlay.core.config import ChoiceOption, ConfigGroup, Option, RangeOption
@@ -112,6 +112,8 @@ class OverlayManager(QObject):
         self._app_config = app_config
         self._game_monitor = game_monitor
         self._windows: list[OverlayWindow] = []
+        #: Callbacks that append items to every overlay's context menu (e.g. the quick feature toggles).
+        self.menu_extensions: list[Callable[[QMenu], object]] = []
         #: Shared with capture / input through the service registry.
         self.foreground = ForegroundPolicy(app_config, game_monitor, self)
 
@@ -258,9 +260,10 @@ class OverlayWindow(QWidget):
         if not self._requested:
             return False
         # In window mode the overlay can take focus itself, so focus based hiding would make it unreachable.
+        # Without a running game there is nothing to overlay, in either mode.
         if self.transparent_mode:
             return self.manager.foreground.display_allowed
-        return True
+        return self.manager.foreground.running_allowed
 
     def update_visibility(self) -> None:
         visible = self.should_be_visible()
@@ -383,8 +386,8 @@ class OverlayWindow(QWidget):
             self._save_position()
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
-        """Keep the overlay menu equivalent to the legacy open-settings / quit menu."""
-        menu = RoundMenu(parent=self)
+        """The legacy open-settings / quit menu, plus any items registered in ``menu_extensions``."""
+        menu = CheckableMenu(parent=self)
         menu.addAction(
             Action(
                 FluentIcon.HOME,
@@ -393,6 +396,11 @@ class OverlayWindow(QWidget):
                 triggered=self.manager.mainWindowRequested.emit,
             )
         )
+        if self.manager.menu_extensions:
+            menu.addSeparator()
+            for extend in self.manager.menu_extensions:
+                extend(menu)
+            menu.addSeparator()
         menu.addAction(
             Action(
                 FluentIcon.CLOSE,
@@ -407,6 +415,9 @@ class OverlayWindow(QWidget):
             menu.exec(event.globalPos())
         finally:
             self.manager.foreground.set_ui_active("overlay_menu", False)
+            # Delete the menu while this overlay is alive: menus left as children were destroyed together
+            # with a disposed overlay, which crashes qfluentwidgets' style sheet bookkeeping.
+            menu.deleteLater()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         # Overlays are owned by plugins; closing them from the window manager (Alt+F4, Cmd+W) is ignored.

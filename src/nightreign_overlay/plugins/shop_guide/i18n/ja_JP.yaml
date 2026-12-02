@@ -1,0 +1,58 @@
+plugin:
+  name: ショップ早見表
+  description: ショップメニューを開いている間、深き夜のショップ早見表を表示し、大空洞のマップでは金武器ショップ対応表も表示します
+overlay:
+  deep_night: 深き夜 ショップ早見表
+  great_hollow: 大空洞 金武器ショップ対応表
+settings:
+  status:
+    title: 状態
+  basic:
+    title: 基本
+  auto:
+    title: 早見表を自動表示
+    content: ショップメニューを認識すると早見表を表示し、閉じると自動で隠します
+  record:
+    title: ショップメニューを記録
+    content: 初回のみ：ゲーム内でショップメニューを開いてからこのショートカットを押すか、ボタンを押して {seconds} 秒以内にショップを開いたままゲームへ戻ってください
+    button: "{seconds} 秒後に記録"
+  region:
+    title: メニュー見出し領域
+    content: 既定ではゲーム画面左上のメニューアイコンとタイトルを自動で使います。認識が不安定な場合はショップを開いた状態で手動で囲むと、すぐに記録し直します
+    button: 範囲指定
+    annotate: ここをクリックして、左上のメニューアイコンとタイトルを囲んでください
+  toggle:
+    title: 早見表を手動で表示／非表示
+    content: 認識に関係なくいつでも早見表を表示・非表示にします。大空洞の表は大空洞と認識された場合のみ表示されます
+    button: 表示／非表示
+  preview:
+    title: 位置をプレビュー
+    content: ゲーム実行中に両方の早見表を表示して、ドラッグ・拡大縮小・透明度を調整できます
+    start: プレビュー開始
+    stop: プレビュー終了
+  charts:
+    title: 早見表
+  show_deep_night:
+    title: 深き夜 ショップ早見表
+    content: ショップメニューを開いている間に表示（全マップ）
+  show_great_hollow:
+    title: 大空洞 金武器ショップ対応表
+    content: マップ認識（シード認識）で現在のマップが大空洞と判定された場合のみ表示
+  deep_night_window: 深き夜 早見表ウィンドウ
+  great_hollow_window: 大空洞 早見表ウィンドウ
+  advanced:
+    title: 詳細
+  match_threshold:
+    title: ショップメニュー一致しきい値
+    content: メニュー見出しと記録との類似度がこの値以上でショップを開いたと判定します。誤判定が多ければ上げ、認識されなければ下げてください
+status:
+  no_template: ショップメニュー未記録
+  score: "一致度 {score}%"
+  open: ショップ表示中
+  closed: ショップ非表示
+  hollow_yes: 現在のマップ：大空洞
+  hollow_no: 現在のマップ：大空洞以外または未認識
+  scheduled: "{seconds} 秒後に記録します……ゲームに戻ってショップメニューを開いてください"
+  recorded: 記録しました
+  failed_region: 記録失敗：ゲームウィンドウまたは見出し領域が見つかりません
+  failed_frame: 記録失敗：ゲーム画面を取得できません

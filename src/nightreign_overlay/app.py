@@ -25,6 +25,7 @@ from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.core.single_instance import SingleInstance
 from nightreign_overlay.meta import APP_AUTHOR, APP_ID, APP_NAME, APP_VERSION
 from nightreign_overlay.platforms import PlatformBackend, create_backend
+from nightreign_overlay.platforms.autostart import AUTOSTART_FLAG, AutostartTask
 from nightreign_overlay.platforms.shell import configure_taskbar_identity
 from nightreign_overlay.plugin import PluginManager
 from nightreign_overlay.plugins.capture.api import CaptureSetupApi
@@ -32,6 +33,7 @@ from nightreign_overlay.plugins.steam_recovery.api import RecoveryStopped
 from nightreign_overlay.ui.components.updates import UpdateController
 from nightreign_overlay.ui.main_window import MainWindow
 from nightreign_overlay.ui.overlay import OverlayManager
+from nightreign_overlay.ui.quick_toggles import QuickToggles
 from nightreign_overlay.ui.theme import app_icon, apply_theme
 from nightreign_overlay.ui.tray import TrayIcon
 
@@ -85,6 +87,11 @@ class Application(QObject):
         self.plugins = PluginManager(self.store, self.translator, self.services, self.events, self)
         self.plugins.discover()
         self.plugins.load_all()
+        self.autostart = AutostartTask()
+        # Seed finder / storm timer switches for the tray, overlay menus and global shortcuts.
+        self.quick_toggles = QuickToggles(self.plugins, self.services, parent=self)
+        self.quick_toggles.register_hotkeys()
+        self.overlays.menu_extensions.append(self.quick_toggles.add_menu_actions)
 
         self.window = MainWindow(
             self.config,
@@ -93,6 +100,8 @@ class Application(QObject):
             self.game_monitor,
             self.services,
             cpu_scheduling=cpu_scheduling,
+            quick_toggles=self.quick_toggles,
+            autostart_supported=self.autostart.supported,
         )
         self._recovery_stop_notifications = set()
         self._recovery_stop_seen = set()
@@ -101,7 +110,9 @@ class Application(QObject):
         self.updates.busyChanged.connect(self.window.aboutPage.set_update_busy)
         self.window.aboutPage.checkUpdatesRequested.connect(self.updates.check)
         self.window.aboutPage.changelogRequested.connect(lambda: self.updates.check(history=True))
-        self.tray = TrayIcon(self.window) if QSystemTrayIcon.isSystemTrayAvailable() else None
+        self.tray = (
+            TrayIcon(self.window, self.quick_toggles) if QSystemTrayIcon.isSystemTrayAvailable() else None
+        )
         self._connect_signals()
 
     def _init_translations(self) -> None:
@@ -134,7 +145,47 @@ class Application(QObject):
             self.tray.quitRequested.connect(self.quit)
             self.tray.menu.aboutToShow.connect(lambda: foreground.set_ui_active("tray_menu", True))
             self.tray.menu.aboutToHide.connect(lambda: foreground.set_ui_active("tray_menu", False))
+        self.game_monitor.windowChanged.connect(self._on_game_window_changed)
+        self.config.launch_with_game.valueChanged.connect(self._apply_autostart)
         self._qt_app.aboutToQuit.connect(self._shutdown)
+
+    # -- game launch / autostart --------------------------------------------------------------
+
+    def _on_game_window_changed(self, window_open: bool) -> None:
+        """Plugins reset themselves through GameWindowChanged; here the user just gets told."""
+        if self.tray is None or not self.config.notify_game_detected.value or self._shut_down:
+            return
+        self.tray.notify(
+            APP_NAME, i18n.tr("game_detection.launched" if window_open else "game_detection.closed")
+        )
+
+    def _apply_autostart(self, enabled: bool) -> None:
+        """Register or remove the logon task when the setting changes."""
+        if not self.autostart.supported:
+            return
+        ok = self.autostart.register() if enabled else self.autostart.unregister()
+        if ok:
+            return
+        if enabled:
+            # Keep the switch truthful; turning it off again finds no task and succeeds silently.
+            self.config.launch_with_game.set(False)
+        InfoBar.error(
+            title=i18n.tr("autostart.failed_title"),
+            content=i18n.tr("autostart.failed_content"),
+            position=InfoBarPosition.TOP_RIGHT,
+            duration=8000,
+            parent=self.window,
+        )
+
+    def _sync_autostart(self) -> None:
+        """Refresh the task's program path (the app folder may have moved) or remove a stale task."""
+        if self._shut_down or not self.autostart.supported:
+            return
+        if self.config.launch_with_game.value:
+            if not self.autostart.register():
+                log.warning("Could not refresh the autostart task")
+        elif self.autostart.is_registered():
+            self.autostart.unregister()
 
     def _on_recovery_stopped(self, event: RecoveryStopped) -> None:
         key = event.target or event.transaction
@@ -189,10 +240,13 @@ class Application(QObject):
         self.plugins.start()
         if self.tray is not None:
             self.tray.show()
-        minimized = self._args.minimized or self.config.start_minimized.value
+        # Started at logon: wait silently in the tray; the game launching wakes detection up by itself.
+        autostart = getattr(self._args, "autostart", False)
+        minimized = self._args.minimized or autostart or self.config.start_minimized.value
         if not minimized or self.tray is None:
             self.window.show()
         self.updates.start(self.config.auto_check_updates.value)
+        QTimer.singleShot(2000, self._sync_autostart)
 
     def quit(self) -> None:
         self.window.prepare_quit()
@@ -208,6 +262,8 @@ class Application(QObject):
             program, arguments = sys.executable, sys.argv[1:]
         else:
             program, arguments = sys.executable, sys.orig_argv[1:]
+        # A restart is user initiated (e.g. language change): come back visible, not as the logon instance.
+        arguments = [argument for argument in arguments if argument != AUTOSTART_FLAG]
         if not QProcess.startDetached(program, arguments, os.getcwd())[0]:
             log.error("Failed to restart: could not start %s", program)
         self.window.prepare_quit()
@@ -218,6 +274,7 @@ class Application(QObject):
             return
         self._shut_down = True
         self.updates.shutdown()
+        self.quick_toggles.unregister_hotkeys()
         self.plugins.shutdown()
         self.debug_images.close()
         self.game_monitor.stop()

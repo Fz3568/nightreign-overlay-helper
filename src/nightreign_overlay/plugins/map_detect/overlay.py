@@ -53,6 +53,7 @@ class MapInfoOverlay(OverlayWindow):
         self._real_opacity = 0.0
         self.visible = True
         self._suppressed = False
+        self._user_hidden = False
         self._tr = tr
         super().__init__(manager, config, tr("plugin.name"), QSize(10, 10))
         self._timer = QTimer(self)
@@ -259,9 +260,19 @@ class MapInfoOverlay(OverlayWindow):
         self._suppressed = suppressed
         self.update_visibility()
 
+    def set_user_hidden(self, hidden: bool) -> None:
+        """Keep the map information hidden by the user's choice; recognition and drawing continue."""
+        self._user_hidden = hidden
+        self.update_visibility()
+
+    @property
+    def user_hidden(self) -> bool:
+        return self._user_hidden
+
     def should_be_visible(self) -> bool:
         return (
             not self._suppressed
+            and not self._user_hidden
             and self.visible
             and self._real_opacity > 0.01
             and super().should_be_visible()

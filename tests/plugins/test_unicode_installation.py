@@ -61,6 +61,7 @@ expected = {
     "p2p_latency",
     "rain_timer",
     "region",
+    "shop_guide",
     "commendation",
     "steam_recovery",
     "entertainment",
@@ -79,6 +80,8 @@ font = get_font(20)
 assert font.getbbox("Nightreign")[2] > 0
 assert not app_icon().isNull()
 assert not QImage(str(plugins / "map_detect/data/maps/0.jpg")).isNull()
+assert not QImage(str(plugins / "shop_guide/images/deep_night_shop.jpg")).isNull()
+assert not QImage(str(plugins / "shop_guide/images/great_hollow_gold_shop.png")).isNull()
 cnn = PoiCnn()
 base, corner = cnn.predict(np.zeros((750, 750, 3), np.uint8), [(375, 375)])
 assert base.shape == (1, 15) and corner.shape == (1, 12)

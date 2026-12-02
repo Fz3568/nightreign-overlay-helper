@@ -1085,3 +1085,85 @@ def test_cancel_manual_point_popup_clears_hover_without_changing_choices(maps, m
         assert not button._hovered
     assert not manual.explicit_choices
     manual.close_popup()
+
+
+def test_recognized_terrain_is_published_and_reset_per_expedition_and_game(maps, monkeypatch):
+    """The shop guide shows the Great Hollow chart only after the seed finder recognized it."""
+    from nightreign_overlay.core.game_window import GameWindowChanged
+    from nightreign_overlay.plugins.map_detect.api import GREAT_HOLLOW, MapTerrainChanged
+
+    plugin, fakes, submitted = _ready(maps, monkeypatch)
+    published: list[int | None] = []
+    fakes.events.subscribe(MapTerrainChanged, lambda event: published.append(event.earth_shifting))
+    service = plugin.ctx.services.require(MapRecognitionApi)
+    assert service.earth_shifting() is None
+
+    plugin._flag = MatchFlag.TRUE
+    terrain = _job(plugin, "terrain")
+    _finish(plugin, terrain, MapDetectResult(img=terrain.image, earth_shifting=GREAT_HOLLOW))
+    assert published == [GREAT_HOLLOW] and service.earth_shifting() == GREAT_HOLLOW
+    # The pattern stage confirms the same terrain without publishing again.
+    pattern = submitted.pop()
+    _finish(plugin, pattern, MapDetectResult(overlay_images=[Image.new("RGBA", (10, 10))]))
+    assert published == [GREAT_HOLLOW]
+
+    # A new expedition (DAY I) forgets the previous map and re-arms recognition.
+    fakes.events.publish(DayStarted(1))
+    assert published == [GREAT_HOLLOW, None] and service.earth_shifting() is None
+    assert plugin._flag == MatchFlag.PREPARE
+
+    # Manually applied candidates count as recognized as well.
+    draw = _job(plugin, "draw")
+    draw = _Job(**{**draw.__dict__, "earth_shifting": 2})
+    _finish(plugin, draw, MapDetectResult(overlay_images=[Image.new("RGBA", (10, 10))]))
+    assert published[-1] == 2
+
+    # The game closing or launching starts over as well.
+    fakes.events.publish(GameWindowChanged(False))
+    assert published[-1] is None and plugin._flag == MatchFlag.PREPARE
+    plugin._earth_shifting = 3
+    fakes.events.publish(GameWindowChanged(True))
+    assert published[-1] is None
+
+    plugin._earth_shifting = 1
+    plugin.on_deactivate()
+    assert published[-1] is None and service.earth_shifting() is None
+    plugin.ctx.release()
+    plugin.on_activate()
+
+
+def test_hidden_map_overlay_keeps_recognizing_for_the_shop_guide(maps, monkeypatch):
+    from nightreign_overlay.plugins.map_detect.api import GREAT_HOLLOW, MapOverlayToggleApi, MapTerrainChanged
+
+    plugin, fakes, submitted = _ready(maps, monkeypatch)
+    toggle = plugin.ctx.services.require(MapOverlayToggleApi)
+    published: list[int | None] = []
+    fakes.events.subscribe(MapTerrainChanged, lambda event: published.append(event.earth_shifting))
+    assert toggle.overlay_enabled()
+
+    toggle.set_overlay_enabled(False)
+    assert plugin.config.show_overlay.value is False and plugin._overlay.user_hidden
+
+    # The full map opens: the check/terrain/pattern pipeline runs, but nothing is displayed.
+    job = _job(plugin)
+    _finish(plugin, job, MapDetectResult(img=job.image, is_full_map=True))
+    assert plugin._current_is_full_map
+    plugin._flag = MatchFlag.TRUE
+    terrain = _job(plugin, "terrain")
+    _finish(plugin, terrain, MapDetectResult(img=terrain.image, earth_shifting=GREAT_HOLLOW))
+    assert published == [GREAT_HOLLOW]
+    pattern = submitted.pop()
+    _finish(plugin, pattern, MapDetectResult(overlay_images=[Image.new("RGBA", (10, 10))]))
+    process_events()
+    assert not plugin._overlay.isVisible() and not plugin._controls.isVisible()
+
+    # Showing it again needs no new recognition, and the choice persists across reactivation.
+    toggle.set_overlay_enabled(True)
+    assert not plugin._overlay.user_hidden
+    toggle.set_overlay_enabled(False)
+    plugin.on_deactivate()
+    plugin.ctx.release()
+    plugin.on_activate()
+    assert plugin._overlay.user_hidden
+    plugin.reset_settings()
+    assert plugin.config.show_overlay.value is True and not plugin._overlay.user_hidden

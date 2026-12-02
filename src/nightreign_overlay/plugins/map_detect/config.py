@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from nightreign_overlay.core.config import ChoiceOption, ConfigGroup, Option, RangeOption
+from nightreign_overlay.core.config import BoolOption, ChoiceOption, ConfigGroup, Option, RangeOption
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,8 @@ class MapDetectionSettings:
 class MapDetectConfig(ConfigGroup):
     """Keep the original advanced parameters available in settings.yaml without changing their scale."""
 
+    #: Show the map information windows; when off, recognition still runs in the background.
+    show_overlay = BoolOption(True)
     poi_algorithm = ChoiceOption("cnn", ("template", "cnn"))
     earth_shifting_algorithm = ChoiceOption("ncc", ("ncc", "template"))
     return_topk = RangeOption(3, 1, 10)

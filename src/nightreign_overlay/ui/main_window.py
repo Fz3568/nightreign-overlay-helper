@@ -16,6 +16,7 @@ from nightreign_overlay.plugin import PLUGIN_KIND_DISPLAY_ORDER, PluginManager, 
 from nightreign_overlay.ui.components.page import LazyPage
 from nightreign_overlay.ui.overlay import OverlayManager
 from nightreign_overlay.ui.pages import AboutPage, FaqPage, HomePage, PluginPage, SettingsPage
+from nightreign_overlay.ui.quick_toggles import QuickToggles
 from nightreign_overlay.ui.theme import app_icon, fluent_icon
 
 DEFAULT_SIZE = (1080, 760)
@@ -39,6 +40,8 @@ class MainWindow(FluentWindow):
         services: ServiceRegistry | None = None,
         *,
         cpu_scheduling: CpuSchedulingState | None = None,
+        quick_toggles: QuickToggles | None = None,
+        autostart_supported: bool = False,
     ) -> None:
         self._geometry_tracking = False
         self._pending_geometry_restore = False
@@ -60,7 +63,13 @@ class MainWindow(FluentWindow):
 
         self.faqPage = LazyPage("faqPage", lambda parent: FaqPage(parent, self._services), self)
         self.settingsPage = SettingsPage(
-            config, plugins, self, defer_content=True, cpu_scheduling=cpu_scheduling
+            config,
+            plugins,
+            self,
+            defer_content=True,
+            cpu_scheduling=cpu_scheduling,
+            quick_toggles=quick_toggles,
+            autostart_supported=autostart_supported,
         )
         self.aboutPage = AboutPage(config, self, store=plugins.config_store)
         self.addSubInterface(self.faqPage, FluentIcon.HELP, tr("nav.faq"), NavigationItemPosition.BOTTOM)

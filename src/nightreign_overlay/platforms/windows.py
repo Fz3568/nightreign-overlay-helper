@@ -6,7 +6,7 @@ import ctypes
 from ctypes import wintypes
 
 from nightreign_overlay.core.log import get_logger
-from nightreign_overlay.platforms.base import CpuSchedulingState, PlatformBackend
+from nightreign_overlay.platforms.base import CpuSchedulingState, PlatformBackend, is_game_process_window
 from nightreign_overlay.platforms.windows_cpu_sets import apply_efficiency_cpu_sets
 
 log = get_logger(__name__)
@@ -16,8 +16,25 @@ _SWP_NOSIZE = 0x0001
 _SWP_NOMOVE = 0x0002
 _SWP_NOACTIVATE = 0x0010
 
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
 _user32 = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
 _shell32 = ctypes.WinDLL("shell32", use_last_error=True)  # type: ignore[attr-defined]
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+
+_user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+_kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+_kernel32.OpenProcess.restype = wintypes.HANDLE
+_kernel32.QueryFullProcessImageNameW.argtypes = [
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    ctypes.POINTER(wintypes.DWORD),
+]
+_kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+_kernel32.CloseHandle.restype = wintypes.BOOL
 
 _user32.GetForegroundWindow.restype = wintypes.HWND
 _user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -36,6 +53,27 @@ _user32.SetWindowPos.argtypes = [
 ]
 _user32.SetWindowPos.restype = wintypes.BOOL
 _shell32.IsUserAnAdmin.restype = wintypes.BOOL
+
+
+def _window_process_image(hwnd: int) -> str | None:
+    """File name of the executable that owns ``hwnd``; ``None`` when it cannot be queried.
+
+    Only limited process information is requested — never game memory.
+    """
+    pid = wintypes.DWORD()
+    if not _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or not pid.value:
+        return None
+    process = _kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not process:
+        return None
+    try:
+        size = wintypes.DWORD(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        if not _kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
+            return None
+        return path.value.replace("\\", "/").rsplit("/", 1)[-1]
+    finally:
+        _kernel32.CloseHandle(process)
 
 
 class WindowsBackend(PlatformBackend):
@@ -77,7 +115,7 @@ class WindowsBackend(PlatformBackend):
             if length:
                 buffer = ctypes.create_unicode_buffer(length + 1)
                 _user32.GetWindowTextW(hwnd, buffer, length + 1)
-                if needle in buffer.value.casefold():
+                if needle in buffer.value.casefold() and is_game_process_window(_window_process_image(hwnd)):
                     found = True
                     return False
             return True

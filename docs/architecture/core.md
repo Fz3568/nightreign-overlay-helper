@@ -130,16 +130,16 @@ capture = ctx.services.require(CaptureApi)  # 缺失抛 LookupError
 
 ### 核心类
 
-- `GameWindowMonitor`：轮询前台窗口标题（Windows），macOS 视为始终前台。
+- `GameWindowMonitor`：轮询前台窗口标题与游戏窗口是否存在（Windows），macOS 视为始终前台；游戏窗口出现／消失时发布 `GameWindowChanged(open)`，详见[启动与游戏检测](../features/game-detection.md)。
 - `ForegroundPolicy`：统一实现“仅在游戏时显示和检测”。
 
 ### 门控规则
 
 | 门控 | 规则 |
 |------|------|
-| `display_allowed` | `not enabled OR game_foreground OR ui_active` |
+| `display_allowed` | `running_allowed AND (not enabled OR game_foreground OR ui_active)`；普通窗口模式只检查 `running_allowed` |
 | `input_allowed` | 与 `display_allowed` 相同 |
-| `detection_allowed` | `not enabled OR game_foreground`（无 UI 例外） |
+| `detection_allowed` | `running_allowed AND (not enabled OR game_foreground)`（无 UI 例外）；`running_allowed = not only_while_game_running OR game_running`，`game_running` 在不支持窗口检测或首次轮询前为真 |
 
 ### UI 活跃来源
 

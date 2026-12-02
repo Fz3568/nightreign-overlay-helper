@@ -63,6 +63,9 @@ settings:
     invalid: Enter a valid map ID
     not_found: Map ID not found
     done: "Map #{id}"
+  show_overlay:
+    title: Show the map information overlay
+    content: When off, the map information and control bar stay hidden but the map is still recognized in the background, which the Shop Guide needs to detect the Great Hollow. Use the home page switch to stop recognition completely
   force_display:
     title: Force overlay display
     content: Open the overlay for manual filtering if detection fails. Calibrate the map area first

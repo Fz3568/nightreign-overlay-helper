@@ -1,0 +1,58 @@
+plugin:
+  name: 商店速查
+  description: 開啟商店選單時顯示深夜模式商店速查表；地圖識別為大空洞時額外顯示金武商店對照表
+overlay:
+  deep_night: 深夜模式商店速查
+  great_hollow: 大空洞金武商店對應武器
+settings:
+  status:
+    title: 狀態
+  basic:
+    title: 基礎
+  auto:
+    title: 自動顯示速查表
+    content: 識別到商店選單時顯示速查表，關閉選單後自動隱藏
+  record:
+    title: 錄製商店選單
+    content: 首次使用：在遊戲中開啟商店選單後按此快捷鍵；或點擊按鈕後 {seconds} 秒內切回遊戲並保持商店選單開啟
+    button: "{seconds} 秒後錄製"
+  region:
+    title: 選單標題區域
+    content: 預設自動取遊戲畫面左上角的選單圖示與標題；識別不準時可在開啟商店時手動框選，框選後會立即重新錄製
+    button: 標定
+    annotate: 點擊此處，然後框選左上角的選單圖示和標題
+  toggle:
+    title: 手動顯示／隱藏速查表
+    content: 不依賴識別，隨時顯示或隱藏速查表；大空洞速查表仍只在識別為大空洞時顯示
+    button: 顯示／隱藏
+  preview:
+    title: 預覽位置
+    content: 遊戲執行時同時顯示兩張速查表，便於拖動、縮放和調整透明度
+    start: 開始預覽
+    stop: 結束預覽
+  charts:
+    title: 速查表
+  show_deep_night:
+    title: 深夜模式商店速查
+    content: 商店選單開啟時顯示（所有地圖）
+  show_great_hollow:
+    title: 大空洞金武商店對應武器
+    content: 僅在地圖識別（種子識別）確認目前地圖為大空洞時顯示
+  deep_night_window: 深夜模式速查表視窗
+  great_hollow_window: 大空洞速查表視窗
+  advanced:
+    title: 進階
+  match_threshold:
+    title: 商店選單匹配閾值
+    content: 選單標題與錄製範本的相似度達到該值才視為商店已開啟；誤判時調高，識別不到時調低
+status:
+  no_template: 尚未錄製商店選單
+  score: "匹配度 {score}%"
+  open: 商店已開啟
+  closed: 商店未開啟
+  hollow_yes: 目前地圖：大空洞
+  hollow_no: 目前地圖：非大空洞或未識別
+  scheduled: "{seconds} 秒後錄製……請切回遊戲並開啟商店選單"
+  recorded: 錄製成功
+  failed_region: 錄製失敗：未找到遊戲視窗或標題區域
+  failed_frame: 錄製失敗：未取得遊戲畫面

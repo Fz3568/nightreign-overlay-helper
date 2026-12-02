@@ -34,6 +34,12 @@ class AppConfig(ConfigGroup):
     close_to_tray = BoolOption(True)
     start_minimized = BoolOption(False)
     cpu_scheduling = ChoiceOption("default", CPU_SCHEDULING_MODES)
+    #: Register a Windows logon task that starts the app hidden in the tray, where it waits for the game.
+    launch_with_game = BoolOption(False)
+    #: While no game window exists: hide every overlay and pause screenshots, recognition and hotkeys.
+    only_while_game_running = BoolOption(True)
+    #: Show a tray notification when the game launches or closes.
+    notify_game_detected = BoolOption(True)
     master_volume = RangeOption(100, 0, 100)
     auto_check_updates = BoolOption(True)
     skipped_update_version = Option("", validator=lambda value: isinstance(value, str))

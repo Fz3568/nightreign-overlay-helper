@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
+from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QApplication
 
 from nightreign_overlay.core.app_config import AppConfig
@@ -35,6 +36,7 @@ EXPECTED_PLUGINS = {
     "p2p_latency",
     "rain_timer",
     "region",
+    "shop_guide",
     "steam_recovery",
 }
 
@@ -51,6 +53,9 @@ def main() -> None:
         path = SOUNDS_DIR / filename
         if not path.is_file() or path.stat().st_size == 0:
             raise RuntimeError(f"Missing bundled loop audio: {filename}")
+    for relative in ("shop_guide/images/deep_night_shop.jpg", "shop_guide/images/great_hollow_gold_shop.png"):
+        if QImage(str(plugins / relative)).isNull():
+            raise RuntimeError(f"Missing shop chart image: {relative}")
     for relative in (
         "map_detect/data/poi_cnn/epoch-42.onnx",
         "hp_marker/data/material_v1.onnx",

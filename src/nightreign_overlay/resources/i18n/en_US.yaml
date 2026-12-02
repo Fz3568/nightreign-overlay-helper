@@ -103,6 +103,22 @@ settings:
   start_minimized:
     title: Start minimized
     content: Start with only the tray icon; keep the main window hidden
+  game_detection:
+    title: Startup and game detection
+  launch_with_game:
+    title: Launch automatically with Nightreign
+    content: Wait quietly in the tray from logon and start recognizing as soon as the game launches; started elevated through Task Scheduler, without a UAC prompt
+  only_while_game_running:
+    title: Work only while the game runs
+    content: While the game is not running, hide every overlay and pause screenshots, recognition and shortcuts, using almost no resources; everything resumes and the map and timers are recognized again when the game launches
+  notify_game_detected:
+    title: Notify when the game starts or closes
+    content: Show a tray notification when Nightreign is detected starting or closing
+  quick_toggles:
+    title: Quick toggles
+    item: "{name}"
+    content: Also available in the tray menu and the overlay right-click menu; set a global shortcut to toggle it in game
+    display_content: Off only hides the map information overlay; the map is still recognized in the background (the Shop Guide needs it for the Great Hollow). Also in the tray and overlay right-click menus; use the home page switch to stop it completely
   debug_images:
     title: Save debug images
     content: Save recent detection images and data for problem reports
@@ -265,6 +281,12 @@ updates:
   checking: Checking…
   history_limited: Only recent releases are available from this source; use the GitHub / Gitee / CNB links for the full history.
 
+game_detection:
+  launched: Nightreign detected — overlays and recognition are running
+  closed: Nightreign closed — waiting in the tray for the next launch
+autostart:
+  failed_title: Could not change automatic launch
+  failed_content: Creating or removing the scheduled task failed. Make sure the app runs as administrator and try again; see the log for details
 recovery_stopped:
   title: Communication recovery stopped
   content: Unable to restore communication. Please check and unblock the player manually.

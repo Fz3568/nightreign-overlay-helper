@@ -54,6 +54,14 @@
 
 POI 算法由 `poi_algorithm` 配置选择，默认 `cnn`，保留 `template`。整图与手动筛选单点自动识别共用批量入口，CNN 使用 ONNX Runtime CPU。部署、类别约束、训练复现与验收结果见 [POI CNN](poi-cnn.md)。
 
+## 隐藏悬浮窗但继续识别
+
+设置项「显示地图信息悬浮窗」（`show_overlay`，默认开启）关闭时，`MapInfoOverlay.set_user_hidden(True)` 隐藏地图信息与操纵栏，`check → terrain → POI` 流程与地形事件照常运行。插件同时提供 `MapOverlayToggleApi`，供快捷开关切换该设置。
+
+## 当前地形契约
+
+地形识别通过（`terrain` 阶段）、候选匹配完成或手动筛选应用候选时，插件记录当前特殊地形，并发布 `MapTerrainChanged(earth_shifting)`；`MapRecognitionApi.earth_shifting()` 返回同一值。DAY I 开始（新一局）、游戏窗口出现／消失（`GameWindowChanged`）及插件停用时重置为 `None`，同时重新进入待识别状态。商店速查据此决定是否显示大空洞金武商店表（`GREAT_HOLLOW = 4`）。
+
 ## 地图悬浮窗
 
 - `MapInfoOverlay`：显示地图绘制结果、候选 `#x/y`、水晶布局、识别状态。水晶布局按固定相对点位绘制，共用按需加载的贴图和小图例，不为每个布局保存整张透明地图。

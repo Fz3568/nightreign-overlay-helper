@@ -15,12 +15,17 @@ from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon, PushSettingCard
 
 from nightreign_overlay.core.debug import DebugImageApi
+from nightreign_overlay.core.game_window import GameWindowChanged
 from nightreign_overlay.core.screens import mapping_for_rect
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb, normalize_image
 from nightreign_overlay.plugins.day_timer.api import DayStarted
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding
-from nightreign_overlay.plugins.map_detect.api import MapRecognitionApi
+from nightreign_overlay.plugins.map_detect.api import (
+    MapOverlayToggleApi,
+    MapRecognitionApi,
+    MapTerrainChanged,
+)
 from nightreign_overlay.plugins.map_detect.browser import MapBrowserWindow
 from nightreign_overlay.plugins.map_detect.config import MapDetectConfig, MapDetectionSettings
 from nightreign_overlay.plugins.map_detect.controls import MapControlsOverlay
@@ -36,6 +41,7 @@ from nightreign_overlay.ui.components import (
     ConfigChoiceCard,
     ConfigDoubleSpinCard,
     ConfigRangeCard,
+    ConfigSwitchCard,
     HotkeySettingCard,
     SettingSection,
     SettingsPanel,
@@ -102,6 +108,20 @@ class _RecognitionService(MapRecognitionApi):
             and self._plugin._flag != MatchFlag.FALSE
         )
 
+    def earth_shifting(self) -> int | None:
+        return self._plugin._earth_shifting if self._plugin._active else None
+
+
+class _OverlayToggleService(MapOverlayToggleApi):
+    def __init__(self, plugin: MapDetectPlugin) -> None:
+        self._plugin = plugin
+
+    def overlay_enabled(self) -> bool:
+        return self._plugin.config.show_overlay.value
+
+    def set_overlay_enabled(self, enabled: bool) -> None:
+        self._plugin.config.show_overlay.set(enabled)
+
 
 class MapDetectPlugin(Plugin):
     manifest = PluginManifest(
@@ -142,6 +162,8 @@ class MapDetectPlugin(Plugin):
         self._manual_capture_in_progress = False
         self._manual_entry_recognition = False
         self._last_match = 0.0
+        #: Shifting Earth of the current expedition, published as MapTerrainChanged for other plugins.
+        self._earth_shifting: int | None = None
         self._completed.connect(self._on_completed, Qt.ConnectionType.QueuedConnection)
         self._browser: MapBrowserWindow | None = None
 
@@ -175,8 +197,15 @@ class MapDetectPlugin(Plugin):
         self.ctx.on_cleanup(self._controls.dispose)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map-detect")
         self.ctx.on_cleanup(self._stop_worker)
+        self._overlay.set_user_hidden(not self.config.show_overlay.value)
+        self.config.show_overlay.valueChanged.connect(self._on_show_overlay_changed)
+        self.ctx.on_cleanup(
+            lambda: self.config.show_overlay.valueChanged.disconnect(self._on_show_overlay_changed)
+        )
         self.ctx.provide(MapRecognitionApi, _RecognitionService(self))
+        self.ctx.provide(MapOverlayToggleApi, _OverlayToggleService(self))
         self.ctx.subscribe(DayStarted, self._on_day_started)
+        self.ctx.subscribe(GameWindowChanged, self._on_game_window_changed)
         self.ctx.subscribe(FrameCaptured, self._on_frame)
         hotkeys = self.ctx.services.require(HotkeyApi)
         for action, callback in self._callbacks().items():
@@ -192,6 +221,7 @@ class MapDetectPlugin(Plugin):
             self._browser.close()
             self._browser = None
         self._set_force_display(False)
+        self._set_earth_shifting(None)
         self._active = False
         self._generation += 1
         self._stability.reset()
@@ -245,7 +275,31 @@ class MapDetectPlugin(Plugin):
 
     def _on_day_started(self, event: DayStarted) -> None:
         if event.day == 1:
+            # A new expedition: the previous map no longer applies.
+            self._set_earth_shifting(None)
             self._request_match()
+
+    def _on_game_window_changed(self, event: GameWindowChanged) -> None:
+        """Start over when the game (re)launches or closes, so recognition needs no manual trigger."""
+        self._set_earth_shifting(None)
+        if event.open:
+            self.ctx.log.info("Game launched; map recognition armed.")
+        self._request_match()
+
+    def _on_show_overlay_changed(self, show: bool) -> None:
+        """Hide or show the map windows only; recognition (and MapTerrainChanged) keeps running."""
+        self.ctx.log.info("Map information overlay %s", "shown" if show else "hidden (recognition continues)")
+        if self._overlay is not None:
+            self._overlay.set_user_hidden(not show)
+        if self._controls is not None:
+            self._controls.sync_from_map()
+
+    def _set_earth_shifting(self, earth_shifting: int | None) -> None:
+        if earth_shifting == self._earth_shifting:
+            return
+        self._earth_shifting = earth_shifting
+        self.ctx.log.info("Current Shifting Earth: %s", earth_shifting)
+        self.ctx.publish(MapTerrainChanged(earth_shifting))
 
     def _set_overlay_visible(self, visible: bool) -> None:
         if self._overlay is None or self._region is None:
@@ -849,6 +903,7 @@ class MapDetectPlugin(Plugin):
             self._complete_manual_auto_recognition(job, result)
         elif job.stage == "draw":
             self._last_match = time.monotonic()
+            self._set_earth_shifting(job.earth_shifting)
             self._overlay.update_ui_state(
                 MapOverlayState(
                     overlay_images=result.overlay_images,
@@ -907,6 +962,7 @@ class MapDetectPlugin(Plugin):
                     )
         elif job.stage == "terrain":
             if result.earth_shifting is not None:
+                self._set_earth_shifting(result.earth_shifting)
                 self._flag = MatchFlag.FALSE
                 self._stability.reset()
                 self._overlay.set_map_region(QRect(*job.region))
@@ -927,6 +983,7 @@ class MapDetectPlugin(Plugin):
                 )
         else:
             self._last_match = time.monotonic()
+            self._set_earth_shifting(int(job.stage))
             self._overlay.update_ui_state(
                 MapOverlayState(
                     overlay_images=result.overlay_images,
@@ -999,6 +1056,12 @@ class MapDetectPlugin(Plugin):
         force_display.button.clicked.connect(self._toggle_force_display)
         self._force_display_text_changed.connect(force_display.button.setText)
         basic.addCards(
+            ConfigSwitchCard(
+                self.config.show_overlay,
+                FluentIcon.VIEW,
+                self.ctx.tr("settings.show_overlay.title"),
+                self.ctx.tr("settings.show_overlay.content"),
+            ),
             force_display,
             ConfigRangeCard(
                 self.config.return_topk,

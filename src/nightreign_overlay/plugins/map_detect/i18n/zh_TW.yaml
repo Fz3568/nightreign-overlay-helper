@@ -63,6 +63,9 @@ settings:
     invalid: 請輸入有效的地圖 ID
     not_found: 找不到該地圖 ID
     done: "地圖 #{id}"
+  show_overlay:
+    title: 顯示地圖資訊懸浮窗
+    content: 關閉後不顯示地圖資訊與操控列，但仍在背景識別地圖；商店速查依靠它判斷大空洞。完全停用請使用首頁開關
   force_display:
     title: 強制顯示懸浮窗
     content: 無法辨識時可強制開啟懸浮窗進行手動篩選；仍須先標定地圖區域

@@ -22,7 +22,7 @@ Windows 启动时默认让 NumPy 的 OpenBLAS 使用 1 个线程，以减少线�
 ```
 __main__.main()
   ├─ ensure_administrator()    # Windows 未提权时请求 UAC，交接成功或失败后退出原进程
-  ├─ parse_args(argv) → --minimized, --data-dir, --debug
+  ├─ parse_args(argv) → --minimized, --autostart, --data-dir, --debug
   ├─ setup_logging(log_dir(), level) → 记录带版本和 PID 的 `=== Launching ... ===`
   ├─ 开启崩溃记录，导入 Qt UI 与应用模块
   └─ app.run(argv, args)
@@ -70,7 +70,8 @@ start()
   ├─ game_monitor.start()      # 启动前台轮询
   ├─ plugins.start()           # 按依赖顺序激活已启用插件
   ├─ tray.show()               # 若系统托盘可用
-  └─ window.show()             # 未最小化时显示主界面
+  ├─ window.show()             # 未最小化、且非 --autostart 登录启动时显示主界面
+  └─ _sync_autostart()         # 2 秒后按当前路径刷新或删除登录任务（见 features/game-detection.md）
 ```
 
 主窗口首次可见时，通过 `CaptureSetupApi` 提示一次截图方法检测；托盘最小化启动时延后到打开主窗口。用户确认后执行独立 D3D12 检测并保存固定截图方法；未检测的默认方法及检测失败回退均为 mss。记录提示状态后不再每次启动弹出。详见[基础截图能力](../features/infrastructure.md#capture截图引擎)。

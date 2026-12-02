@@ -19,9 +19,11 @@ The current version is developed on [`main`](https://github.com/NeuraXmy/nightre
 - **Ultimate Art Timer**: Shows the remaining active duration when you press the in-game Ultimate Art key and the Art icon lights up. Supports Duchess, Recluse, Executor, Revenant, and Scholar.
 - **Status Buildup Timer**: Detects status buildup meters and displays the attack power stacks from the Dreglord relic effect and the countdown to the next check.
 - **Map Information**: Recognizes Shifting Earth terrain, the Nightlord portrait, and point-of-interest types to narrow down the map seed and show detailed location information. Supports all maps, including DLC, and events that hide the Nightlord or map details. Some cases need manual filtering.
+- **Shop Guide**: Shows the Deep of Night shop chart while a merchant's shop menu is open, plus the Great Hollow golden-weapon chart when Map Information recognized the Great Hollow. Record the shop menu once on first use.
 - **HP Threshold Markers**: Periodically detects HP bar length in screenshots and shows reference lines for effects that activate below maximum HP or at low HP.
 - **Co-op Status**: Shows your Steam teammates' names, ping, connection stability, and public playtime. Click a name to open its profile in Steam.
 - **Post-game Commendations**: A separate page and time-limited window. Click a name to open its profile, or use the commendation button to send a custom comment. Includes seven-day duplicate protection and safeguards for uncertain results.
+- **Launch with the game**: Optionally wait quietly in the tray from logon; recognition starts when Nightreign launches and pauses when it closes. Map recognition and the circle timer can be toggled from the tray, the overlay right-click menu or global shortcuts.
 - **Voice Notifications**: Voice notifications can be configured for several features.
 - The app also includes entertainment features, such as automatically playing audio when a teammate is downed. Download it to explore more!
 

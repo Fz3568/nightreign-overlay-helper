@@ -12,6 +12,8 @@ _REFERENCE_REGIONS = {
     "art_timer.art_region": (1206, 1260, 143, 140),
     "entertainment.self_down": (1208, 321, 150, 151),
     "entertainment.teammates": (65, 216, 457, 249),
+    # Top-left menu header: the menu icon frame and its title (shop menu recognition).
+    "shop_guide.header_region": (52, 28, 400, 118),
 }
 _MANUAL_ONLY_REGIONS = {"capture.game_window"}
 

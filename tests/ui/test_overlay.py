@@ -473,3 +473,32 @@ def test_hud_reset_survives_shutdown_removing_all_content(core, store, reset, sc
         reloaded.flush()
         if reloaded is not store:
             reloaded.deleteLater()
+
+
+def test_overlays_stay_hidden_while_the_game_is_not_running(core: Core, window: OverlayWindow) -> None:
+    core.monitor._poll()
+    assert window.isVisible()  # game window open
+
+    core.backend.game_open = False
+    core.monitor._poll()
+    assert not window.isVisible()
+    assert not core.overlays.foreground.input_allowed
+    # No exception for the app's own UI, and none for the standard-window presentation.
+    core.overlays.foreground.set_ui_active("main_window", True)
+    assert not window.isVisible()
+    core.config.overlay_mode.set("window")
+    assert not window.isVisible()
+    core.config.overlay_mode.set("auto")
+    core.overlays.foreground.set_ui_active("main_window", False)
+
+    # Launching the game brings them back without any request from the overlay.
+    core.backend.game_open = True
+    core.monitor._poll()
+    assert window.isVisible()
+
+    # Opting out restores the previous always-visible behavior.
+    core.backend.game_open = False
+    core.monitor._poll()
+    assert not window.isVisible()
+    core.config.only_while_game_running.set(False)
+    assert window.isVisible()

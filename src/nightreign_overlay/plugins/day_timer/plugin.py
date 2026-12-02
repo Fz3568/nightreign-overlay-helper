@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
 from qfluentwidgets import FluentIcon
 
 from nightreign_overlay.core.debug import DebugImageApi
+from nightreign_overlay.core.game_window import GameWindowChanged
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.audio.api import AudioNotifications
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb
@@ -185,6 +186,7 @@ class DayTimerPlugin(Plugin):
         self._watch_config()
         self.ctx.provide(DayTimerApi, _DayTimerService(self))
         self.ctx.subscribe(FrameCaptured, self._on_frame)
+        self.ctx.subscribe(GameWindowChanged, self._on_game_window_changed)
         capture = self.ctx.services.require(CaptureApi)
         capture.acquire_stream(self.id)
         self.ctx.on_cleanup(lambda: capture.release_stream(self.id))
@@ -199,6 +201,19 @@ class DayTimerPlugin(Plugin):
         self._hud = None
         self._progress.clear()
         self._detector = None
+
+    def _on_game_window_changed(self, event: GameWindowChanged) -> None:
+        """A closed game ends the expedition: drop the countdown and wait for the next DAY banner."""
+        if event.open or self.day is None:
+            return
+        self.ctx.log.info("Game closed; circle countdown reset.")
+        self._audio.reset()
+        self.day = self.phase = self._phase_started = None
+        if self._label is not None:
+            self._label.setText(self.ctx.tr("hud.waiting"))
+        for segment in self._progress:
+            segment.setValue(0)
+        self.ctx.publish(DayPhaseChanged(None, None))
 
     def _check_templates(self, language: str) -> None:
         if self._detector is not None and not self._detector.available(language):

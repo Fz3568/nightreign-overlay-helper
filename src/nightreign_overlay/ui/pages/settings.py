@@ -5,10 +5,18 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
-from PyQt6.QtCore import QUrl, pyqtSignal
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QShowEvent
 from PyQt6.QtWidgets import QFileDialog, QWidget
-from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, MessageBox, PushButton, PushSettingCard
+from qfluentwidgets import (
+    FluentIcon,
+    InfoBar,
+    InfoBarPosition,
+    MessageBox,
+    PushButton,
+    PushSettingCard,
+    SettingCard,
+)
 
 from nightreign_overlay.core.app_config import CPU_SCHEDULING_MODES, OVERLAY_MODES, THEMES, AppConfig
 from nightreign_overlay.core.i18n import language_names, tr
@@ -16,16 +24,20 @@ from nightreign_overlay.core.log import LOG_LEVELS, get_logger, set_log_level
 from nightreign_overlay.core.paths import log_dir, user_data_dir
 from nightreign_overlay.platforms import CpuSchedulingState
 from nightreign_overlay.plugin import Plugin, PluginManager, SettingsScope
+from nightreign_overlay.plugins.input.api import HotkeyBinding
 from nightreign_overlay.ui.components import (
     ConfigChoiceCard,
     ConfigColorCard,
     ConfigRangeCard,
     ConfigSwitchCard,
+    HotkeySettingCard,
     MultiButtonSettingCard,
     ScrollPage,
     SettingSection,
     create_reset_button,
 )
+from nightreign_overlay.ui.quick_toggles import QuickToggles, QuickToggleSwitch, hotkey_action_id
+from nightreign_overlay.ui.theme import fluent_icon
 
 log = get_logger(__name__)
 
@@ -42,12 +54,17 @@ class SettingsPage(ScrollPage):
         *,
         defer_content: bool = False,
         cpu_scheduling: CpuSchedulingState | None = None,
+        quick_toggles: QuickToggles | None = None,
+        autostart_supported: bool = False,
     ) -> None:
         super().__init__("settingsPage", tr("settings.title"), parent)
         self._config = config
         self._store = plugins.config_store
         self._cpu_scheduling = cpu_scheduling
         self._plugins: list[Plugin] = []
+        self._quick_toggles = quick_toggles
+        self._autostart_supported = autostart_supported
+        self._hotkey_cards: list[HotkeySettingCard] = []
         self._pending_plugins = plugins if defer_content else None
         if not defer_content:
             self._build_content(plugins)
@@ -64,6 +81,9 @@ class SettingsPage(ScrollPage):
 
     def _build_content(self, plugins: PluginManager) -> None:
         self._init_general()
+        self._init_game_detection(self._autostart_supported)
+        if self._quick_toggles is not None and self._quick_toggles.plugin_ids():
+            self._init_quick_toggles(plugins, self._quick_toggles)
         self._init_plugin_settings(plugins)
         self._init_advanced()
         self.resetButton = create_reset_button(
@@ -122,6 +142,66 @@ class SettingsPage(ScrollPage):
                 formatter=lambda value: f"{value}%",
             ),
         )
+        self.addWidget(section)
+
+    def _init_game_detection(self, autostart_supported: bool) -> None:
+        """Start with Windows, wait for the game, and recognize everything once it launches."""
+        section = SettingSection(tr("settings.game_detection.title"), self.view)
+        if autostart_supported:
+            section.addCard(
+                ConfigSwitchCard(
+                    self._config.launch_with_game,
+                    FluentIcon.POWER_BUTTON,
+                    tr("settings.launch_with_game.title"),
+                    tr("settings.launch_with_game.content"),
+                )
+            )
+        section.addCards(
+            ConfigSwitchCard(
+                self._config.only_while_game_running,
+                FluentIcon.PLAY,
+                tr("settings.only_while_game_running.title"),
+                tr("settings.only_while_game_running.content"),
+            ),
+            ConfigSwitchCard(
+                self._config.notify_game_detected,
+                FluentIcon.RINGER,
+                tr("settings.notify_game_detected.title"),
+                tr("settings.notify_game_detected.content"),
+            ),
+        )
+        self.addWidget(section)
+
+    def _init_quick_toggles(self, plugins: PluginManager, quick_toggles: QuickToggles) -> None:
+        """One switch plus a global shortcut per frequently toggled feature (seed finder, storm timer)."""
+        section = SettingSection(tr("settings.quick_toggles.title"), self.view)
+        hotkeys = quick_toggles.hotkeys()
+        for plugin_id in quick_toggles.plugin_ids():
+            record = plugins.get(plugin_id)
+            assert record is not None
+            title = tr("settings.quick_toggles.item", name=quick_toggles.label(plugin_id))
+            switch = QuickToggleSwitch(quick_toggles, plugin_id)
+            if hotkeys is None:
+                card = SettingCard(fluent_icon(record.manifest.icon), title, None, section)
+                card.hBoxLayout.addWidget(switch, 0, Qt.AlignmentFlag.AlignRight)
+                card.hBoxLayout.addSpacing(16)
+                section.addCard(card)
+                continue
+            card = HotkeySettingCard(
+                hotkeys,
+                hotkey_action_id(plugin_id),
+                HotkeyBinding(None),
+                fluent_icon(record.manifest.icon),
+                title,
+                tr(
+                    "settings.quick_toggles.display_content"
+                    if quick_toggles.hides_display_only(plugin_id)
+                    else "settings.quick_toggles.content"
+                ),
+                accessories=[switch],
+            )
+            self._hotkey_cards.append(card)
+            section.addCard(card)
         self.addWidget(section)
 
     def _init_plugin_settings(self, plugins: PluginManager) -> None:
@@ -253,6 +333,12 @@ class SettingsPage(ScrollPage):
                 plugin.reset_settings()
             except Exception:
                 log.exception("Plugin %s failed to reset its general settings", plugin.id)
+        hotkeys = self._quick_toggles.hotkeys() if self._quick_toggles is not None else None
+        if hotkeys is not None:
+            for plugin_id in self._quick_toggles.plugin_ids():
+                hotkeys.set_binding(hotkey_action_id(plugin_id), HotkeyBinding(None))
+        for card in self._hotkey_cards:
+            card.refresh()
         log.info("General settings reset to defaults.")
 
     def _show_restart_hint(self, _value: str) -> None:

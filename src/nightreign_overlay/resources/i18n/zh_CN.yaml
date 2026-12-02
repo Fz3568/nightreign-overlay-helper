@@ -110,6 +110,22 @@ settings:
   start_minimized:
     title: 启动时最小化
     content: 启动后不显示主界面，只显示托盘图标
+  game_detection:
+    title: 启动与游戏检测
+  launch_with_game:
+    title: 随黑夜君临自动启动
+    content: 开机登录后在托盘中静默等待，游戏启动时自动开始识别；通过任务计划程序以管理员权限启动，不会弹出授权提示
+  only_while_game_running:
+    title: 仅在游戏运行时工作
+    content: 游戏未运行时隐藏所有悬浮窗，并暂停截图、识别与快捷键，几乎不占用资源；游戏启动后自动恢复，并重新识别地图与计时
+  notify_game_detected:
+    title: 游戏启动／关闭时通知
+    content: 检测到黑夜君临启动或关闭时显示托盘通知
+  quick_toggles:
+    title: 快捷开关
+    item: "{name}"
+    content: 也可在托盘菜单或悬浮窗右键菜单中开关；可设置全局快捷键，在游戏中一键开关
+    display_content: 关闭时只隐藏地图信息悬浮窗，后台仍识别地图（商店速查依靠它判断大空洞）；也可在托盘菜单或悬浮窗右键菜单中开关。完全停用请使用首页开关
   debug_images:
     title: 保存调试图片
     content: 开启后会保存近期检测图片和识别数据，用于问题反馈
@@ -269,6 +285,12 @@ updates:
   checking: 正在检查…
   history_limited: 当前更新源仅提供近期版本。完整历史请通过 GitHub / Gitee / CNB 链接查看。
 
+game_detection:
+  launched: 检测到黑夜君临已启动，悬浮窗与识别已开始工作
+  closed: 黑夜君临已关闭，助手在托盘中等待下次启动
+autostart:
+  failed_title: 无法设置自动启动
+  failed_content: 创建或删除任务计划失败，请确认以管理员身份运行本程序后重试；详情见日志
 recovery_stopped:
   title: 通信恢复已停止
   content: 无法正常恢复，请手动查看并解除屏蔽

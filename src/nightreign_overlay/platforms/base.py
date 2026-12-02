@@ -13,6 +13,18 @@ class CpuSchedulingState(Enum):
     FALLBACK = "fallback"
 
 
+#: Executable that owns the real game window (``start_protected_game.exe`` only launches it).
+GAME_PROCESS_IMAGE = "nightreign.exe"
+
+
+def is_game_process_window(image: str | None) -> bool:
+    """Accept a title match unless its owner is known to be another program (browser, Steam page...).
+
+    An owner that cannot be queried (``None``) is accepted, preserving the previous title-only behavior.
+    """
+    return image is None or image.casefold() == GAME_PROCESS_IMAGE
+
+
 class PlatformBackend:
     """Default implementation: every optional capability is unsupported."""
 

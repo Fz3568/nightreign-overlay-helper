@@ -580,3 +580,25 @@ def test_request_samples_returns_the_frozen_pixels_of_boxed_targets(
     assert samples == {"rain": sample}
     # Sampling never persists a region.
     assert region.config.regions.value == {}
+
+
+def test_closing_the_game_resets_the_countdown(
+    store: ConfigStore, qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nightreign_overlay.core.game_window import GameWindowChanged
+    from nightreign_overlay.plugins.day_timer.api import DayPhaseChanged
+
+    plugin, _clock = _timer_plugin(store, tmp_path, monkeypatch)
+    plugin._label = label = day_timer_plugin.QLabel()
+    phases: list[DayPhaseChanged] = []
+    plugin.ctx.subscribe(DayPhaseChanged, phases.append)
+    plugin._start_day(2)
+    plugin._on_game_window_changed(GameWindowChanged(True))  # launching keeps a running countdown
+    assert plugin.day == 2
+    plugin._on_game_window_changed(GameWindowChanged(False))
+    assert (plugin.day, plugin.phase, plugin._phase_started) == (None, None, None)
+    assert label.text() == plugin.ctx.tr("hud.waiting")
+    assert phases[-1] == DayPhaseChanged(None, None)
+    count = len(phases)
+    plugin._on_game_window_changed(GameWindowChanged(False))  # nothing to reset twice
+    assert len(phases) == count

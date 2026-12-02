@@ -22,6 +22,17 @@ class GameForegroundChanged:
     foreground: bool
 
 
+@dataclass(frozen=True)
+class GameWindowChanged:
+    """Published on the event bus when the game window appears (game launched) or disappears (game closed).
+
+    Plugins use it to reset per-session state so that everything is recognized again from scratch after
+    the game (re)starts, without the user having to trigger anything.
+    """
+
+    open: bool
+
+
 class GameWindowMonitor(QObject):
     """Polls the foreground window title.
 
@@ -47,6 +58,7 @@ class GameWindowMonitor(QObject):
         self._title = window_title.lower()
         self._foreground = not backend.supports_foreground_detection
         self._window_open = False
+        self._polled = False
         self._timer = QTimer(self)
         self._timer.setInterval(self.POLL_INTERVAL_MS)
         self._timer.timeout.connect(self._poll)
@@ -63,6 +75,11 @@ class GameWindowMonitor(QObject):
     def is_window_open(self) -> bool:
         return self._window_open
 
+    @property
+    def polled(self) -> bool:
+        """Whether the window state has been checked at least once (it is unknown before ``start``)."""
+        return self._polled
+
     def start(self) -> None:
         if self.supported:
             self._poll()
@@ -73,9 +90,12 @@ class GameWindowMonitor(QObject):
 
     def _poll(self) -> None:
         window_open = self._backend.game_window_exists(self._title)
+        self._polled = True
         if window_open != self._window_open:
             self._window_open = window_open
+            log.info("Game window %s", "opened" if window_open else "closed")
             self.windowChanged.emit(window_open)
+            self._events.publish(GameWindowChanged(window_open))
         title = self._backend.foreground_window_title()
         foreground = title is not None and self._title in title.lower()
         if foreground != self._foreground:
@@ -94,6 +114,11 @@ class ForegroundPolicy(QObject):
       could not be inspected while adjusting settings and a menu would vanish together with its overlay;
     * detection (frame capture) is paused, with no exception.
 
+    Independently, ``only_while_game_running`` applies while no game window exists at all: every overlay is
+    hidden (with no UI exception, in both presentation modes), hotkeys are ignored and detection is paused,
+    so an instance waiting in the tray for the game to launch neither shows anything nor costs anything.
+    Everything resumes by itself as soon as the game window appears.
+
     This gate is only one factor of an overlay's visibility; see :meth:`OverlayWindow.should_be_visible`.
     """
 
@@ -105,7 +130,9 @@ class ForegroundPolicy(QObject):
         self._monitor = monitor
         self._ui_sources: set[str] = set()
         config.only_when_game_foreground.valueChanged.connect(self._on_option_changed)
+        config.only_while_game_running.valueChanged.connect(self._on_running_option_changed)
         monitor.foregroundChanged.connect(lambda _foreground: self.changed.emit())
+        monitor.windowChanged.connect(lambda _open: self.changed.emit())
 
     @property
     def enabled(self) -> bool:
@@ -116,7 +143,14 @@ class ForegroundPolicy(QObject):
         return bool(self._ui_sources)
 
     @property
+    def running_allowed(self) -> bool:
+        """False only while the "only while the game is running" option is on and no game window exists."""
+        return not self._config.only_while_game_running.value or self.game_running
+
+    @property
     def display_allowed(self) -> bool:
+        if not self.running_allowed:
+            return False
         return not self.enabled or self._monitor.is_foreground or self.ui_active
 
     @property
@@ -124,7 +158,15 @@ class ForegroundPolicy(QObject):
         return self.display_allowed
 
     @property
+    def game_running(self) -> bool:
+        """Whether the game window exists; true where window detection is unsupported or not polled yet."""
+        monitor = self._monitor
+        return not monitor.supported or not monitor.polled or monitor.is_window_open
+
+    @property
     def detection_allowed(self) -> bool:
+        if not self.running_allowed:
+            return False
         return not self.enabled or self._monitor.is_foreground
 
     def set_ui_active(self, source: str, active: bool) -> None:
@@ -143,4 +185,8 @@ class ForegroundPolicy(QObject):
 
     def _on_option_changed(self, enabled: bool) -> None:
         log.info("Overlay only show when game foreground: %s", enabled)
+        self.changed.emit()
+
+    def _on_running_option_changed(self, enabled: bool) -> None:
+        log.info("Overlays and detection only while the game is running: %s", enabled)
         self.changed.emit()

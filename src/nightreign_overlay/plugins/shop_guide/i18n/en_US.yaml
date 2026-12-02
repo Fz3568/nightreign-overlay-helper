@@ -1,0 +1,58 @@
+plugin:
+  name: Shop Guide
+  description: Show the Deep of Night shop chart while the shop menu is open, plus the golden-weapon chart on Great Hollow maps
+overlay:
+  deep_night: Deep of Night shop chart
+  great_hollow: Great Hollow golden-weapon shop
+settings:
+  status:
+    title: Status
+  basic:
+    title: Basic
+  auto:
+    title: Show charts automatically
+    content: Show the charts while the shop menu is recognized and hide them when it closes
+  record:
+    title: Record the shop menu
+    content: First use — open the shop menu in game and press this shortcut, or click the button and switch back to the game within {seconds} s with the shop open
+    button: Record in {seconds} s
+  region:
+    title: Menu header area
+    content: Uses the menu icon and title in the top-left of the game by default; if recognition is unreliable, box it manually with the shop open and it is recorded again right away
+    button: Calibrate
+    annotate: Click here, then box the menu icon and title in the top-left corner
+  toggle:
+    title: Show / hide charts manually
+    content: Show or hide the charts at any time without recognition; the Great Hollow chart still needs a recognized Great Hollow map
+    button: Show / hide
+  preview:
+    title: Preview positions
+    content: While the game runs, show both charts so you can drag, scale and fade them
+    start: Start preview
+    stop: End preview
+  charts:
+    title: Charts
+  show_deep_night:
+    title: Deep of Night shop chart
+    content: Shown while the shop menu is open (all maps)
+  show_great_hollow:
+    title: Great Hollow golden-weapon shop chart
+    content: Shown only when map recognition (seed finder) identified the current map as the Great Hollow
+  deep_night_window: Deep of Night chart window
+  great_hollow_window: Great Hollow chart window
+  advanced:
+    title: Advanced
+  match_threshold:
+    title: Shop menu match threshold
+    content: How similar the menu header must be to the recording to count as open; raise it on false positives, lower it if the shop is missed
+status:
+  no_template: Shop menu not recorded yet
+  score: Match {score}%
+  open: Shop open
+  closed: Shop closed
+  hollow_yes: 'Map: Great Hollow'
+  hollow_no: 'Map: not Great Hollow / unknown'
+  scheduled: Recording in {seconds} s… switch to the game and open the shop menu
+  recorded: Recorded
+  failed_region: 'Recording failed: game window or header area not found'
+  failed_frame: 'Recording failed: no game frame'
