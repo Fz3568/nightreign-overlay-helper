@@ -13,7 +13,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from PyQt6.QtCore import QRect, QTimer, pyqtSignal
 from PyQt6.QtGui import QHideEvent, QShowEvent
 from PyQt6.QtWidgets import QWidget
@@ -29,9 +28,9 @@ from nightreign_overlay.plugins.map_detect.api import GREAT_HOLLOW, MapRecogniti
 from nightreign_overlay.plugins.region.api import RegionApi, RegionStatus
 from nightreign_overlay.plugins.shop_guide.config import ShopGuideConfig
 from nightreign_overlay.plugins.shop_guide.detector import (
+    HeaderTemplate,
     ShopMenuState,
     load_template,
-    match_score,
     save_template,
 )
 from nightreign_overlay.plugins.shop_guide.overlay import ChartOverlay
@@ -107,7 +106,7 @@ class ShopGuidePlugin(Plugin):
         self.deep_night: ChartOverlay | None = None
         self.great_hollow: ChartOverlay | None = None
         self.state = ShopMenuState()
-        self.template: np.ndarray | None = load_template(template_path())
+        self.template: HeaderTemplate | None = load_template(template_path())
         self.is_great_hollow = False
         self.pinned = False
         self.preview = False
@@ -214,7 +213,7 @@ class ShopGuidePlugin(Plugin):
         crop = crop_rgb(event.image, region)
         if crop is None or min(crop.shape[:2]) < _MIN_REGION_SIDE:
             return
-        score = match_score(self.template, crop)
+        score = self.template.score(crop)
         self.last_score = score
         if self.state.observe(score >= self.config.match_threshold.value / 100):
             self.ctx.log.info(

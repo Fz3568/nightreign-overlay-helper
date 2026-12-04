@@ -43,6 +43,10 @@ class _WedgeMarker(QWidget):
         )
 
 
+#: How often a shown marker re-reads the screen mapping (monitor moves, DPI changes).
+_SCREEN_RECHECK_MS = 1000
+
+
 class HpMarkerOverlay(OverlayWindow):
     def __init__(
         self, manager: OverlayManager, window: OverlayConfig, config: HpMarkerConfig, title: str
@@ -52,10 +56,24 @@ class HpMarkerOverlay(OverlayWindow):
         super().__init__(manager, window, title, QSize(10, 7))
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.lines = [_WedgeMarker(self) for _ in range(3)]
+        # Geometry is recomputed when detection reports a region or a marker setting changes. The slow
+        # timer only picks up screen / DPI changes, and only while a region is known.
         self._timer = QTimer(self)
-        self._timer.setInterval(50)
+        self._timer.setInterval(_SCREEN_RECHECK_MS)
         self._timer.timeout.connect(self._tick)
-        self._timer.start()
+        self._watched = tuple(
+            config.item(name)
+            for name in (
+                "marker_size",
+                "line_height",
+                "line_width",
+                "hpbar_low_hp_marker",
+                "hpbar_high_hp_marker",
+                "marker_color",
+            )
+        )
+        for item in self._watched:
+            item.valueChanged.connect(self._on_setting_changed)
 
     @property
     def scale_factor(self) -> float:
@@ -79,6 +97,15 @@ class HpMarkerOverlay(OverlayWindow):
         self._region = QRect(region)
         self._tick()
         self.show_overlay()
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def hide_overlay(self) -> None:
+        self._timer.stop()
+        super().hide_overlay()
+
+    def _on_setting_changed(self, _value: object) -> None:
+        self._tick()
 
     def _tick(self) -> None:
         if self._region is None:
@@ -105,4 +132,6 @@ class HpMarkerOverlay(OverlayWindow):
 
     def dispose(self) -> None:
         self._timer.stop()
+        for item in self._watched:
+            item.valueChanged.disconnect(self._on_setting_changed)
         super().dispose()

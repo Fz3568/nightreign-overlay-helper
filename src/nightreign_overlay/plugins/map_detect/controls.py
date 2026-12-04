@@ -58,6 +58,8 @@ class MapControlsOverlay(OverlayWindow):
         manual_overlay.installEventFilter(self)
         # Connect after the map's tick so opacity/visibility are copied after its fade step.
         source._timer.timeout.connect(self.sync_from_map)
+        # The bar follows its source on that tick, also while it sits over the manual filter.
+        source.keep_ticking_while(self.isVisible)
         manual_overlay.visibilityChanged.connect(self.sync_from_map)
         source.config.scale.valueChanged.connect(self.sync_from_map)
         source.config.opacity.valueChanged.connect(self.sync_from_map)

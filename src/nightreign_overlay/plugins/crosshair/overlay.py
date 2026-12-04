@@ -26,6 +26,10 @@ def _logical_center(rect: QRect | None, mappings: Sequence[ScreenMapping]) -> QP
     return None
 
 
+_FOLLOW_INTERVAL_MS = 100
+_SEARCH_INTERVAL_MS = 1000
+
+
 class CrosshairOverlay(OverlayWindow):
     always_transparent = True
 
@@ -41,7 +45,7 @@ class CrosshairOverlay(OverlayWindow):
         super().__init__(manager, window, title, QSize(config.size.value, config.size.value))
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._timer = QTimer(self)
-        self._timer.setInterval(100)
+        self._timer.setInterval(_FOLLOW_INTERVAL_MS)
         self._timer.timeout.connect(self._follow_game)
         config.enabled.valueChanged.connect(self._apply_enabled)
         config.size.valueChanged.connect(self._apply_size_option)
@@ -73,6 +77,10 @@ class CrosshairOverlay(OverlayWindow):
     def _follow_game(self) -> None:
         rect = self._capture.game_client_rect()
         self._center = _logical_center(rect, screen_mappings(QGuiApplication.screens()))
+        # Follow the game window closely only while there is one.
+        interval = _FOLLOW_INTERVAL_MS if self._center is not None else _SEARCH_INTERVAL_MS
+        if self._timer.interval() != interval:
+            self._timer.setInterval(interval)
         if self._center is None:
             self.hide_overlay()
             return

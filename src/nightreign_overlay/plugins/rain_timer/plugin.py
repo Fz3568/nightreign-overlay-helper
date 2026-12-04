@@ -192,8 +192,9 @@ class RainTimerPlugin(Plugin):
         )
         if result is None:
             return
-        debug_image = crop_rgb(event.image, region)
         debug = self.ctx.services.get(DebugImageApi)
+        debug_due = debug is not None and debug.due("rain_timer_hp_color", 600)
+        debug_image = crop_rgb(event.image, region) if debug_due else None
         if debug_image is not None and debug is not None:
             debug.save(
                 "rain_timer_hp_color",
@@ -237,6 +238,8 @@ class RainTimerPlugin(Plugin):
         self._audio.reset()
         self._started = time.monotonic()
         self.ctx.log.info("Started in rain.")
+        if self._hud is not None and not self._clock.isActive():
+            self._clock.start()
         self._update_timer()
 
     def _stop(self) -> None:
@@ -268,11 +271,15 @@ class RainTimerPlugin(Plugin):
             return
         if self._started is None:
             self._hud.set_progress(0.0, "")
+            self._clock.stop()
             return
         # Like the legacy app the countdown is not stopped when it runs out; the bar just hides until
         # the HP bar leaves the rain colour (or the toggle is pressed).
         total = self.config.duration_seconds.value
         elapsed = time.monotonic() - self._started
+        if elapsed >= total:
+            # Every cue has fired and the bar stays empty until the rain ends; nothing left to animate.
+            self._clock.stop()
         progress = 1.0 - min(elapsed / total, 1.0)
         text = self.ctx.tr(
             "hud.text",

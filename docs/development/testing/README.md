@@ -169,6 +169,15 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -X faulthandler -m pytest tests/ui/te
 
 多屏测试是合成数据回归，不能替代操作系统和显卡后端实测。实机诊断使用 `tools/diagnose_capture.py`，步骤与边界见 [多屏截图与 DPI](../../guides/multiscreen-capture.md)。
 
+## 进程内稳态开销基准
+
+[`tools/benchmark_runtime.py`](../../../tools/benchmark_runtime.py) 在 Qt offscreen 下加载真实的功能、HUD、区域、音频与悬浮窗插件，截图与输入使用替身（不截屏、不安装键鼠钩子、不启动 Steam／联机组件）。它逐插件计时 `FrameCaptured` 处理、单独计时地图后台任务，并统计空闲时各对象的定时器唤醒次数与进程 CPU；`--capture N` 另外计时真实 mss 截图。只在同一台机器上前后对比，结果示例见[进程内基准记录](../experiments/runtime-benchmark-2026-12-03.md)：
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+uv run python tools/benchmark_runtime.py --images <截图目录> --frames 200 --idle 8 --json .tmp/bench.json
+```
+
 ## 游玩时记录 CPU 和内存（Windows）
 
 本节的工具只用于本地 Windows 测试，不是发布门禁。[实战记录示例](../experiments/windows-gameplay-perf-2026-12-02.md)说明如何核实版本、对齐阶段并解读内存。

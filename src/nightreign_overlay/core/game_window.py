@@ -44,6 +44,9 @@ class GameWindowMonitor(QObject):
     windowChanged = pyqtSignal(bool)
 
     POLL_INTERVAL_MS = 500
+    #: While no game window exists only a launch can change anything (and the game takes far longer
+    #: than this to start), so the window list is enumerated less often.
+    CLOSED_POLL_INTERVAL_MS = 2000
 
     def __init__(
         self,
@@ -91,6 +94,9 @@ class GameWindowMonitor(QObject):
     def _poll(self) -> None:
         window_open = self._backend.game_window_exists(self._title)
         self._polled = True
+        interval = self.POLL_INTERVAL_MS if window_open else self.CLOSED_POLL_INTERVAL_MS
+        if self._timer.interval() != interval:
+            self._timer.setInterval(interval)
         if window_open != self._window_open:
             self._window_open = window_open
             log.info("Game window %s", "opened" if window_open else "closed")

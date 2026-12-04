@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -102,12 +103,55 @@ def crop_rgb(frame: QImage, region: QRect | None = None) -> np.ndarray | None:
     region = frame.rect() if region is None else region.translated(-frame.offset()).intersected(frame.rect())
     if region.isEmpty():
         return None
+    fast = _crop_rgb_direct(frame, region)
+    if fast is not None:
+        return fast
     crop = frame.copy(region).convertToFormat(QImage.Format.Format_RGB888)
     ptr = crop.bits()
     ptr.setsize(crop.sizeInBytes())
     # Rows are padded to 4-byte boundaries, so slice each scanline before splitting channels.
     rows = np.frombuffer(ptr, np.uint8).reshape(crop.height(), crop.bytesPerLine())
     return rows[:, : crop.width() * 3].reshape(crop.height(), crop.width(), 3).copy()
+
+
+#: Largest conversion OpenCV runs on the calling thread (its parallel cvtColor splits work per 64K pixels).
+_SINGLE_THREAD_PIXELS = 1 << 16
+#: Capture formats read in place, and the OpenCV conversion from their byte order to RGB (None: copy as is).
+_DIRECT_FORMATS = {
+    # 0xffRRGGBB words, i.e. B, G, R, X bytes on little-endian machines.
+    QImage.Format.Format_RGB32: (4, cv2.COLOR_BGRA2RGB),
+    QImage.Format.Format_BGR888: (3, cv2.COLOR_BGR2RGB),
+    QImage.Format.Format_RGB888: (3, None),
+}
+
+
+def _crop_rgb_direct(frame: QImage, region: QRect) -> np.ndarray | None:
+    """Convert ``region`` straight from the frame's pixel buffer: one pass instead of copy + convert + copy.
+
+    Returns ``None`` for formats or byte orders it does not handle, so the caller falls back to Qt.
+    """
+    layout = _DIRECT_FORMATS.get(frame.format())
+    if layout is None or sys.byteorder != "little":
+        return None
+    channels, code = layout
+    bits = frame.constBits()  # read-only: never detaches the shared frame
+    if bits is None:
+        return None
+    bits.setsize(frame.sizeInBytes())
+    rows = np.frombuffer(bits, np.uint8).reshape(frame.height(), frame.bytesPerLine())
+    x, y, width, height = region.x(), region.y(), region.width(), region.height()
+    pixels = rows[y : y + height, x * channels : (x + width) * channels].reshape(height, width, channels)
+    if code is None:
+        return pixels.copy()
+    if width * height <= _SINGLE_THREAD_PIXELS:
+        return cv2.cvtColor(pixels, code)
+    # OpenCV spreads larger conversions over its thread pool, which costs ~3x the CPU time for a little less
+    # latency. Strips below its threshold keep every call on this thread: less CPU taken from the game.
+    result = np.empty((height, width, 3), np.uint8)
+    step = max(1, _SINGLE_THREAD_PIXELS // width)
+    for top in range(0, height, step):
+        cv2.cvtColor(pixels[top : top + step], code, dst=result[top : top + step])
+    return result
 
 
 def hdr_to_sdr(image: np.ndarray) -> np.ndarray:

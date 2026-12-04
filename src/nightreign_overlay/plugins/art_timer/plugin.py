@@ -237,8 +237,9 @@ class ArtTimerPlugin(Plugin):
             else None
         )
         if result is not None:
-            debug_image = crop_rgb(frame.image, region) if frame is not None else None
             debug = self.ctx.services.get(DebugImageApi)
+            debug_due = debug is not None and debug.due("art_timer_ultimate", 600)
+            debug_image = crop_rgb(frame.image, region) if frame is not None and debug_due else None
             if debug_image is not None and debug is not None:
                 debug.save(
                     "art_timer_ultimate",
@@ -274,6 +275,19 @@ class ArtTimerPlugin(Plugin):
     # -- countdown ----------------------------------------------------------------------------
 
     def _update_timer(self) -> None:
+        self._refresh_countdown()
+        # The 100 ms clock only runs while an art or Undertaker countdown (or its delayed cue) is pending.
+        idle = (
+            self._undertaker_audio_started is None
+            and self._undertaker_started is None
+            and (self._art_type is None or self._art_started is None)
+        )
+        if idle:
+            self._clock.stop()
+        elif self._hud is not None and not self._clock.isActive():
+            self._clock.start()
+
+    def _refresh_countdown(self) -> None:
         if self._undertaker_audio_started is not None:
             cue = self._audio.cues["undertaker"]
             if time.monotonic() - self._undertaker_audio_started >= cue.seconds.value:

@@ -40,6 +40,13 @@ class DebugImageApi:
     ) -> bool:
         raise NotImplementedError
 
+    def due(self, result_name: str, cooldown_seconds: float = 0) -> bool:
+        """Whether :meth:`save` would currently accept an image under ``result_name``.
+
+        Lets per-frame callers skip cropping and copying an image that the cooldown would discard.
+        """
+        return True
+
     def close(self) -> None:
         raise NotImplementedError
 
@@ -94,6 +101,15 @@ class DebugImageService(DebugImageApi):
 
         future.add_done_callback(completed)
         return True
+
+    def due(self, result_name: str, cooldown_seconds: float = 0) -> bool:
+        if not self._enabled.value:
+            return False
+        with self._lock:
+            if self._closed:
+                return False
+            previous = self._last_saved.get(_safe_name(result_name))
+        return previous is None or time.monotonic() - previous >= max(0.0, cooldown_seconds)
 
     def close(self) -> None:
         with self._lock:

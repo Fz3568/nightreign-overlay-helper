@@ -38,27 +38,41 @@ def match_score(template: np.ndarray, rgb: np.ndarray) -> float:
 
     A flat crop (e.g. a black loading screen) has no texture to correlate and scores 0.
     """
-    sample = header_signature(rgb, (template.shape[1], template.shape[0]))
-    a = template - float(template.mean())
-    b = sample - float(sample.mean())
-    denominator = float(np.sqrt(float((a * a).sum()) * float((b * b).sum())))
-    if denominator < 1e-6:
-        return 0.0
-    return float((a * b).sum() / denominator)
+    return HeaderTemplate(template).score(rgb)
 
 
-def save_template(path: Path, rgb: np.ndarray) -> np.ndarray:
-    """Store the raw header crop as PNG (kept for diagnostics) and return its signature."""
+class HeaderTemplate:
+    """A recorded header signature with its centred values and norm precomputed for per-frame scoring."""
+
+    def __init__(self, signature: np.ndarray) -> None:
+        self.signature = signature
+        self.size = (signature.shape[1], signature.shape[0])
+        centred = signature.astype(np.float32).ravel()
+        self._centred = centred - centred.mean()
+        self._norm = float(np.sqrt(np.dot(self._centred, self._centred)))
+
+    def score(self, rgb: np.ndarray) -> float:
+        """Correlation in [-1, 1] with a new header crop; a flat crop or template scores 0."""
+        sample = header_signature(rgb, self.size).ravel()
+        sample -= sample.mean()
+        denominator = self._norm * float(np.sqrt(np.dot(sample, sample)))
+        if denominator < 1e-6:
+            return 0.0
+        return float(np.dot(self._centred, sample) / denominator)
+
+
+def save_template(path: Path, rgb: np.ndarray) -> HeaderTemplate:
+    """Store the raw header crop as PNG (kept for diagnostics) and return its template."""
     path.parent.mkdir(parents=True, exist_ok=True)
     ok, encoded = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
     if not ok:
         raise OSError("could not encode the shop menu template")
     path.write_bytes(encoded.tobytes())
-    return header_signature(rgb)
+    return HeaderTemplate(header_signature(rgb))
 
 
-def load_template(path: Path) -> np.ndarray | None:
-    """Signature of a stored template, or ``None`` when it is missing or unreadable."""
+def load_template(path: Path) -> HeaderTemplate | None:
+    """Template of a stored header crop, or ``None`` when it is missing or unreadable."""
     try:
         data = np.frombuffer(path.read_bytes(), dtype=np.uint8)
     except OSError:
@@ -66,7 +80,7 @@ def load_template(path: Path) -> np.ndarray | None:
     image = cv2.imdecode(data, cv2.IMREAD_COLOR)
     if image is None or image.shape[0] < 2 or image.shape[1] < 2:
         return None
-    return header_signature(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+    return HeaderTemplate(header_signature(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
 
 
 @dataclass

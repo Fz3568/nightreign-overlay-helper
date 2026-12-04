@@ -77,7 +77,7 @@ def test_template_round_trip(tmp_path: Path) -> None:
     saved = save_template(path, shop)
     loaded = load_template(path)
     assert loaded is not None
-    np.testing.assert_allclose(saved, loaded, atol=1e-3)
+    np.testing.assert_allclose(saved.signature, loaded.signature, atol=1e-3)
     assert load_template(tmp_path / "missing.png") is None
     (tmp_path / "broken.png").write_bytes(b"not an image")
     assert load_template(tmp_path / "broken.png") is None

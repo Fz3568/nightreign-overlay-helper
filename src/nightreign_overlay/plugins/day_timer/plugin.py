@@ -269,8 +269,10 @@ class DayTimerPlugin(Plugin):
         )
         if result is None:
             return
-        debug_image = crop_rgb(event.image, region)
         debug = self.ctx.services.get(DebugImageApi)
+        # Crop only when the 10-minute cooldown allows a save, not on every frame.
+        debug_due = debug is not None and debug.due("day_timer_dayx", 600)
+        debug_image = crop_rgb(event.image, region) if debug_due else None
         if debug_image is not None and debug is not None:
             debug.save(
                 "day_timer_dayx",
@@ -324,6 +326,8 @@ class DayTimerPlugin(Plugin):
         self.day = day
         self.phase = _initial_phase(day)
         self._phase_started = time.monotonic()
+        if self._hud is not None and not self._clock.isActive():
+            self._clock.start()
         self.ctx.publish(DayStarted(day))
         self.ctx.publish(DayPhaseChanged(self.day, self.phase))
         self._update_timer()
@@ -366,6 +370,8 @@ class DayTimerPlugin(Plugin):
 
     def _update_timer(self) -> None:
         if self.day is None or self.phase is None or self._phase_started is None:
+            # Nothing to count down: stop waking up until the next DAY banner or shortcut.
+            self._clock.stop()
             return
         now = time.monotonic()
         self._advance_phases(now)

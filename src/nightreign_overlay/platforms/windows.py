@@ -42,6 +42,8 @@ _user32.GetWindowTextLengthW.restype = ctypes.c_int
 _user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 _user32.GetWindowTextW.restype = ctypes.c_int
 _user32.EnumWindows.restype = wintypes.BOOL
+_user32.IsWindow.argtypes = [wintypes.HWND]
+_user32.IsWindow.restype = wintypes.BOOL
 _user32.SetWindowPos.argtypes = [
     wintypes.HWND,
     wintypes.HWND,
@@ -76,11 +78,20 @@ def _window_process_image(hwnd: int) -> str | None:
         _kernel32.CloseHandle(process)
 
 
+def _window_title(hwnd: int) -> str:
+    length = _user32.GetWindowTextLengthW(hwnd)
+    buffer = ctypes.create_unicode_buffer(length + 1)
+    _user32.GetWindowTextW(hwnd, buffer, length + 1)
+    return buffer.value
+
+
 class WindowsBackend(PlatformBackend):
     name = "windows"
     supports_foreground_detection = True
     supports_transparent_overlay = True
     supports_cpu_scheduling = True
+    #: The game window found by the last successful enumeration, re-validated on each query.
+    _game_hwnd: int | None = None
 
     def configure_cpu_scheduling(self, efficiency_only: bool) -> CpuSchedulingState:
         if not efficiency_only:
@@ -99,30 +110,35 @@ class WindowsBackend(PlatformBackend):
         hwnd = _user32.GetForegroundWindow()
         if not hwnd:
             return None
-        length = _user32.GetWindowTextLengthW(hwnd)
-        buffer = ctypes.create_unicode_buffer(length + 1)
-        _user32.GetWindowTextW(hwnd, buffer, length + 1)
-        return buffer.value
+        return _window_title(hwnd)
 
     def game_window_exists(self, title: str) -> bool:
         needle = title.casefold()
-        found = False
+        # Re-validate the window found last time: three cheap calls instead of enumerating every
+        # top-level window (hundreds, each through a Python callback) on every poll.
+        cached = self._game_hwnd
+        if cached is not None:
+            if _user32.IsWindow(cached) and needle in _window_title(cached).casefold():
+                return True
+            self._game_hwnd = None
+        found: int | None = None
 
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         def callback(hwnd: int, _lparam: int) -> bool:
             nonlocal found
-            length = _user32.GetWindowTextLengthW(hwnd)
-            if length:
-                buffer = ctypes.create_unicode_buffer(length + 1)
-                _user32.GetWindowTextW(hwnd, buffer, length + 1)
-                if needle in buffer.value.casefold() and is_game_process_window(_window_process_image(hwnd)):
-                    found = True
-                    return False
+            if not _user32.GetWindowTextLengthW(hwnd):
+                return True
+            if needle in _window_title(hwnd).casefold() and is_game_process_window(
+                _window_process_image(hwnd)
+            ):
+                found = hwnd
+                return False
             return True
 
         _user32.EnumWindows.argtypes = [type(callback), wintypes.LPARAM]
         _user32.EnumWindows(callback, 0)
-        return found
+        self._game_hwnd = found
+        return found is not None
 
     def ensure_topmost(self, window_id: int) -> None:
         flags = _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE

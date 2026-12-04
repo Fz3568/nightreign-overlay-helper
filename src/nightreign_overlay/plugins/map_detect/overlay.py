@@ -10,7 +10,7 @@ from functools import partial
 
 from PIL import Image
 from PyQt6.QtCore import QRect, QSize, Qt, QTimer
-from PyQt6.QtGui import QColor, QGuiApplication, QImage, QPixmap
+from PyQt6.QtGui import QColor, QGuiApplication, QImage, QPixmap, QShowEvent
 from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QLabel, QSizePolicy, QVBoxLayout
 
 from nightreign_overlay.core.screens import mapping_for_rect
@@ -59,6 +59,8 @@ class MapInfoOverlay(OverlayWindow):
         self._timer = QTimer(self)
         self._timer.setInterval(50)
         self._timer.timeout.connect(self._tick)
+        #: Extra conditions that keep the tick running while this overlay is hidden (e.g. its control bar).
+        self._keep_ticking: list[Callable[[], bool]] = []
         self._timer.start()
 
         # 悬浮地图信息
@@ -190,6 +192,28 @@ class MapInfoOverlay(OverlayWindow):
             self.update_crystal_layout()
         self.show_overlay()
         self.update()
+        self.wake()
+
+    def keep_ticking_while(self, condition: Callable[[], bool]) -> None:
+        """Keep the 50 ms tick alive while ``condition()`` holds even if this overlay is hidden."""
+        self._keep_ticking.append(condition)
+
+    def wake(self) -> None:
+        """(Re)start the tick; it stops by itself once hidden with the opacity settled."""
+        timer = getattr(self, "_timer", None)  # a show during base construction precedes the timer
+        if timer is not None and not self._disposing and not timer.isActive():
+            timer.start()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.wake()
+
+    def _idle(self) -> bool:
+        return (
+            not self.isVisible()
+            and self._real_opacity == self.target_opacity
+            and not any(condition() for condition in self._keep_ticking)
+        )
 
     def _tick(self) -> None:
         w, h = self.width(), self.height()
@@ -254,16 +278,22 @@ class MapInfoOverlay(OverlayWindow):
             self.setWindowOpacity(real_opacity)
 
         self.update_visibility()
+        # A hidden, settled overlay has nothing to animate or relabel: stop waking the process 20x per second.
+        # Slots connected after this one (the control bar) still run for this last tick.
+        if self._idle():
+            self._timer.stop()
 
     def set_suppressed(self, suppressed: bool) -> None:
         """Temporarily force-hide map information without losing its requested state."""
         self._suppressed = suppressed
         self.update_visibility()
+        self.wake()
 
     def set_user_hidden(self, hidden: bool) -> None:
         """Keep the map information hidden by the user's choice; recognition and drawing continue."""
         self._user_hidden = hidden
         self.update_visibility()
+        self.wake()
 
     @property
     def user_hidden(self) -> bool:
