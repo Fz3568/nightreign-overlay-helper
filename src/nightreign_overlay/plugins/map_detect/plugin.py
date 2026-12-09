@@ -15,7 +15,10 @@ from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon, PushSettingCard
 
 from nightreign_overlay.core.debug import DebugImageApi
+from nightreign_overlay.core.failure_streak import FailureStreak
 from nightreign_overlay.core.game_window import GameWindowChanged
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.core.screens import mapping_for_rect
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb, normalize_image
@@ -168,6 +171,7 @@ class MapDetectPlugin(Plugin):
         self._browser: MapBrowserWindow | None = None
 
     def on_activate(self) -> None:
+        self._detection_failures = FailureStreak(self.ctx.log, "Map detection")
         self._active = True
         self._generation += 1
         self._region = None
@@ -195,6 +199,11 @@ class MapDetectPlugin(Plugin):
             self._overlay, self._manual_overlay, self.ctx.tr, self._callbacks()
         )
         self.ctx.on_cleanup(self._controls.dispose)
+        self.config.keep_game_focus.valueChanged.connect(self._set_keep_game_focus)
+        self.ctx.on_cleanup(
+            lambda: self.config.keep_game_focus.valueChanged.disconnect(self._set_keep_game_focus)
+        )
+        self._set_keep_game_focus(self.config.keep_game_focus.value)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map-detect")
         self.ctx.on_cleanup(self._stop_worker)
         self._overlay.set_user_hidden(not self.config.show_overlay.value)
@@ -243,6 +252,11 @@ class MapDetectPlugin(Plugin):
             self._executor.shutdown(wait=True, cancel_futures=True)
         self._executor = self._detector = None
         self._busy = False
+
+    def _set_keep_game_focus(self, enabled: bool) -> None:
+        for window in (self._overlay, self._manual_overlay, self._controls):
+            if window is not None:
+                window.set_keep_game_focus(enabled)
 
     def _callbacks(self) -> dict[str, Any]:
         return {
@@ -320,7 +334,8 @@ class MapDetectPlugin(Plugin):
         if not self._force_display:
             region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
             if region is None:
-                self.ctx.log.warning("Calibrate the map region before enabling forced display.")
+                self.ctx.log.debug("Calibrate the map region before enabling forced display.")
+                self._notify_map_failure("map_calibrate")
                 return
             if region != self._region:
                 self._region = QRect(region)
@@ -351,7 +366,8 @@ class MapDetectPlugin(Plugin):
             return
         region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         if region is None:
-            self.ctx.log.warning("Cannot enter manual map filtering before the map region is calibrated.")
+            self.ctx.log.debug("Cannot enter manual map filtering before the map region is calibrated.")
+            self._notify_map_failure("map_calibrate")
             return
         self._generation += 1
         self._manual_revision += 1
@@ -546,7 +562,8 @@ class MapDetectPlugin(Plugin):
             return
         current_region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         if current_region is None or self._region is None or current_region != self._region:
-            self.ctx.log.warning("Manual POI recognition aborted because the map region changed.")
+            self.ctx.log.debug("Manual POI recognition aborted because the map region changed.")
+            self._notify_map_failure("map_region_changed")
             self._abort_manual_auto_recognition()
             return
 
@@ -574,12 +591,14 @@ class MapDetectPlugin(Plugin):
             self._abort_manual_auto_recognition()
             return
         if frame is None:
-            self.ctx.log.warning("Manual POI recognition capture returned no image.")
+            self.ctx.log.debug("Manual POI recognition capture returned no image.")
+            self._notify_map_failure("map_capture")
             self._abort_manual_auto_recognition()
             return
         image = crop_rgb(frame.image, current_region)
         if image is None or image.shape[:2] != (current_region.height(), current_region.width()):
-            self.ctx.log.warning("Manual POI recognition capture did not match the map region.")
+            self.ctx.log.debug("Manual POI recognition capture did not match the map region.")
+            self._notify_map_failure("map_capture")
             self._abort_manual_auto_recognition()
             return
         self._submit(
@@ -606,6 +625,9 @@ class MapDetectPlugin(Plugin):
             self._manual_overlay.set_capture_hidden(False)
             self._manual_overlay.set_auto_recognizing(None)
 
+    def _notify_map_failure(self, key: str) -> None:
+        self.ctx.publish(DiagnosticNotice(self.ctx.tr("plugin.name"), core_tr(f"diagnostics.{key}")))
+
     def _complete_manual_auto_recognition(self, job: _Job, result: MapDetectResult) -> None:
         overlay = self._manual_overlay
         catalog = self._manual_catalog
@@ -620,7 +642,8 @@ class MapDetectPlugin(Plugin):
             return
         ctype = (result.poi_types or {}).get(job.poi_position)
         if ctype is None:
-            self.ctx.log.warning("Manual POI recognition returned no type for %s.", job.poi_position)
+            self.ctx.log.debug("Manual POI recognition returned no type for %s.", job.poi_position)
+            self._notify_map_failure("map_no_match")
             self._abort_manual_auto_recognition()
             return
         explicit = dict(overlay.explicit_choices)
@@ -680,6 +703,9 @@ class MapDetectPlugin(Plugin):
                 self._region = QRect(region)
                 if self._manual_overlay is not None:
                     self._manual_overlay.set_map_region(self._region)
+            if self._manual_overlay is not None and self._manual_overlay.inline_choices_open:
+                # Desktop capture can include the choice panel over the map.
+                return
         if region != self._region:
             self._region = QRect(region) if region is not None else None
             self._request_match()
@@ -793,9 +819,12 @@ class MapDetectPlugin(Plugin):
             return
         if error is not None or result is None:
             self._stability.reset()
-            self.ctx.log.error("Map detection failed in %s: %s", job.stage, error)
+            if isinstance(error, FileNotFoundError) and not self._detection_failures.count:
+                self._notify_map_failure("resources_missing")
+            self._detection_failures.failed(f"stage={job.stage}, error={error}", error)
             self._overlay.update_ui_state(MapOverlayState(map_pattern_matching=False))
             if job.stage == "poi" and self._manual_overlay is not None:
+                self._notify_map_failure("map_no_match")
                 self._manual_auto_in_flight = False
                 self._manual_overlay.set_auto_recognizing(None)
             if job.stage.startswith("entry_"):
@@ -803,6 +832,7 @@ class MapDetectPlugin(Plugin):
                     self._manual_overlay.show_select_earth_shifting()
                 self._finish_manual_entry_recognition()
             return
+        self._detection_failures.recovered()
         if job.stage == "entry_check":
             if not result.is_full_map:
                 if self._manual_overlay is not None:
@@ -913,6 +943,12 @@ class MapDetectPlugin(Plugin):
                 )
             )
         elif job.stage == "check":
+            if (
+                self._manual_filtering
+                and self._manual_overlay is not None
+                and self._manual_overlay.inline_choices_open
+            ):
+                return
             full_map = bool(result.is_full_map)
             if full_map != self._current_is_full_map:
                 self._current_is_full_map = full_map
@@ -1055,6 +1091,16 @@ class MapDetectPlugin(Plugin):
         )
         force_display.button.clicked.connect(self._toggle_force_display)
         self._force_display_text_changed.connect(force_display.button.setText)
+        manager = self.ctx.services.get(OverlayManager)
+        if manager is not None and manager.backend.supports_nonactivating_mouse:
+            basic.addCards(
+                ConfigSwitchCard(
+                    self.config.keep_game_focus,
+                    FluentIcon.GLOBE,
+                    self.ctx.tr("settings.keep_game_focus.title"),
+                    self.ctx.tr("settings.keep_game_focus.content"),
+                )
+            )
         basic.addCards(
             ConfigSwitchCard(
                 self.config.show_overlay,

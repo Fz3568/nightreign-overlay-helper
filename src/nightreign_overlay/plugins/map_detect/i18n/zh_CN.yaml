@@ -63,6 +63,9 @@ settings:
     invalid: 请输入有效的地图 ID
     not_found: 未找到该地图 ID
     done: "地图 #{id}"
+  keep_game_focus:
+    title: 交互时保持游戏焦点
+    content: 开启后点击悬浮窗内容按钮时不会暂停游戏操作，出现问题可以尝试关闭
   show_overlay:
     title: 显示地图信息悬浮窗
     content: 关闭后不显示地图信息与操纵栏，但仍在后台识别地图；商店速查依靠它判断大空洞。完全停用请使用首页开关

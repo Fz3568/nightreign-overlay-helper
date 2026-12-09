@@ -24,10 +24,13 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QObject, QPoint, QRect, Qt, QThread, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushButton, SettingCard
+from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition
 
 from nightreign_overlay.core.game_window import ForegroundPolicy
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.core.screens import capture_origin
+from nightreign_overlay.platforms import PlatformBackend
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
 from nightreign_overlay.plugins.capture.api import CaptureApi, CaptureSetupApi, FrameCaptured
 from nightreign_overlay.plugins.capture.config import CaptureConfig
@@ -41,6 +44,7 @@ from nightreign_overlay.ui.components import (
     SettingSection,
     SettingsPanel,
 )
+from nightreign_overlay.ui.components.process_picker import ProcessSettingCard
 
 if TYPE_CHECKING:
     from nightreign_overlay.plugins.capture.win32 import Manager
@@ -71,29 +75,6 @@ def _crop_game_window_16_9(rect: QRect) -> QRect | None:
         return QRect(rect.x() + (rect.width() - width) // 2, rect.y(), width, rect.height())
     height = round(rect.width() / _GAME_WINDOW_ASPECT)
     return QRect(rect.x(), rect.y() + (rect.height() - height) // 2, rect.width(), height)
-
-
-class _ProcessSettingCard(SettingCard):
-    """Setting card with one button whose label shows the currently pinned capture process."""
-
-    def __init__(
-        self,
-        icon,
-        title: str,
-        content: str,
-        on_click: Callable[[], None],
-        label_for: Callable[[str], str],
-        parent=None,
-    ) -> None:
-        super().__init__(icon, title, content, parent)
-        self._label_for = label_for
-        self.button = PushButton(self)
-        self.button.clicked.connect(on_click)
-        self.hBoxLayout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignRight)
-        self.hBoxLayout.addSpacing(16)
-
-    def refresh(self, process: str) -> None:
-        self.button.setText(self._label_for(process))
 
 
 class _CaptureService(CaptureApi):
@@ -164,6 +145,8 @@ class CapturePlugin(Plugin):
         self._callbacks: dict[int, FrameCallback] = {}
         self._game_window = None
         self._capture_status = "inactive"
+        self._permission_denied = False
+        self._permission_checked_at = float("-inf")
         self._capture_method: str | None = None
         self._capture_testing = False
         from nightreign_overlay.plugins.capture.detection import CaptureSetupController
@@ -242,18 +225,6 @@ class CapturePlugin(Plugin):
             )
             return
         regions.save_region(_GAME_WINDOW_REGION, normalized)
-
-    def _pick_process(self) -> None:
-        from nightreign_overlay.plugins.capture.process_picker import ProcessPickerDialog
-
-        dialog = ProcessPickerDialog(
-            QApplication.activeWindow(), current=self.config.process.value, tr=self.ctx.tr
-        )
-        if not dialog.exec():
-            return
-        process = dialog.selected_process()
-        self.config.process.set(process)
-        self.ctx.log.info("Capture process set to %s", process or "(auto detect)")
 
     def _on_capture_settings_changed(self, _value: object = None) -> None:
         self._invalidate()
@@ -339,6 +310,22 @@ class CapturePlugin(Plugin):
             if callback is not None:
                 QTimer.singleShot(0, lambda: self._resolve(request_id, None))
             return None
+        if sys.platform == "darwin":
+            now = time.monotonic()
+            if now - self._permission_checked_at >= 2:
+                self._permission_checked_at = now
+                backend = self.ctx.services.get(PlatformBackend)
+                denied = backend is not None and not backend.has_screen_capture_access()
+                if denied and not self._permission_denied:
+                    self.ctx.log.warning("Capture blocked by screen recording permission")
+                    self._notify_capture_failure("capture_permission")
+                elif self._permission_denied and not denied:
+                    self.ctx.log.info("Screen recording permission restored")
+                self._permission_denied = denied
+            if self._permission_denied:
+                if callback is not None:
+                    QTimer.singleShot(0, lambda: self._resolve(request_id, None))
+                return None
         self._ensure_worker()
         self._grab_requested.emit(
             request_id,
@@ -379,6 +366,16 @@ class CapturePlugin(Plugin):
 
     # -- capture thread -------------------------------------------------------------------------
 
+    def _notify_capture_failure(self, key: str) -> None:
+        self.ctx.publish(
+            DiagnosticNotice(core_tr("diagnostics.capture_title"), core_tr(f"diagnostics.{key}"))
+        )
+
+    @pyqtSlot(int)
+    def _on_capture_failed(self, generation: int) -> None:
+        if generation == self._generation:
+            self._notify_capture_failure("capture_failed")
+
     def _ensure_worker(self) -> None:
         if self._worker is not None:
             return
@@ -390,6 +387,7 @@ class CapturePlugin(Plugin):
         self._grab_requested.connect(worker.grab, queued)
         self._close_requested.connect(worker.close, queued)
         worker.grabbed.connect(self._on_grabbed, queued)
+        worker.failed.connect(self._on_capture_failed, queued)
         # ``finished`` is emitted on the capture thread itself, so backends are closed on their own thread.
         thread.finished.connect(worker.close, Qt.ConnectionType.DirectConnection)
         thread.start()
@@ -412,19 +410,9 @@ class CapturePlugin(Plugin):
     def create_settings_widget(self, parent: QWidget) -> QWidget:
         panel = SettingsPanel(parent)
         section = SettingSection(self.ctx.tr("settings.title"))
-        process_card = _ProcessSettingCard(
-            FluentIcon.APPLICATION,
-            self.ctx.tr("settings.process.title"),
-            self.ctx.tr("settings.process.content"),
-            self._pick_process,
-            lambda process: (
-                self.ctx.tr("settings.process.current", process=process)
-                if process
-                else self.ctx.tr("settings.process.auto")
-            ),
+        process_card = ProcessSettingCard(
+            self.config.process, self.ctx.tr, self.ctx.tr("settings.process.content")
         )
-        self.config.process.valueChanged.connect(process_card.refresh)
-        process_card.refresh(self.config.process.value)
         mode_card = ConfigChoiceCard(
             self.config.mode,
             [(mode, self.ctx.tr(f"settings.mode.{mode}")) for mode in self.config.mode.option.choices],
@@ -486,6 +474,7 @@ class _CaptureWorker(QObject):
 
     # Capture thread -> GUI thread: (request id, generation, frame or None).
     grabbed = pyqtSignal(int, int, object)
+    failed = pyqtSignal(int)
 
     def __init__(self, root_dir: Path, log: logging.Logger) -> None:
         super().__init__()
@@ -493,8 +482,9 @@ class _CaptureWorker(QObject):
         self._log = log
         self._backend: _AutoCapture | _MaaCapture | _MssCapture | None = None
         self._backend_key: tuple[str, str, bool] | None = None
-        self._last_error: tuple[str, str, type[Exception], str] | None = None
-        self._last_error_time = 0.0
+        self._failures = 0
+        self._last_failure_log = float("-inf")
+        self._failure_logged = False
         self._request_key: tuple[str, str, bool] | None = None
         self._waiting = False
         self._retry_at = 0.0
@@ -522,30 +512,34 @@ class _CaptureWorker(QObject):
             image = self._grab(mode, process, allow_foreground_activation)
         except _CaptureWindowUnavailableError as error:
             if not self._waiting:
-                self._log.warning(
-                    "Capture is waiting for the target window: %s; retrying with backoff", error
-                )
+                self._log.debug("Capture is waiting for the target window: %s; retrying with backoff", error)
             self._waiting = True
+            self._failures = 0
+            self._failure_logged = False
             self._retry_at = time.monotonic() + self._retry_delay
             self._retry_delay = min(self._retry_delay * 2, 2.0)
             self._close_backend()
-        except Exception as error:
-            signature = (mode, process, type(error), str(error))
+        except Exception:
+            self._failures += 1
             now = time.monotonic()
-            if signature != self._last_error or now - self._last_error_time >= 60:
+            if not self._failure_logged and now - self._last_failure_log >= 60:
                 self._log.exception(
-                    "Capture failed in %s mode (process %s); will retry (repeats limited to once/minute)",
+                    "Capture failed in %s mode (process %s); will retry",
                     mode,
                     process or "(auto detect)",
                 )
-                self._last_error_time = now
-            self._last_error = signature
+                self._last_failure_log = now
+                self._failure_logged = True
+            if self._failures == 3:
+                self.failed.emit(generation)
+            self._retry_at = now + 1
             self._close_backend()
         else:
             if image is not None and not image.isNull():
-                if self._last_error is not None or self._waiting:
-                    self._log.info("Capture recovered in %s mode", mode)
-                    self._last_error = None
+                if self._failure_logged:
+                    self._log.info("Capture recovered in %s mode after %d failures", mode, self._failures)
+                self._failures = 0
+                self._failure_logged = False
                 self._waiting = False
                 self._retry_at = 0.0
                 self._retry_delay = 1.0
@@ -605,7 +599,8 @@ class _CaptureWorker(QObject):
         self._waiting = False
         self._retry_at = 0.0
         self._retry_delay = 1.0
-        self._last_error = None
+        self._failures = 0
+        self._failure_logged = False
 
     def _close_backend(self) -> None:
         backend, self._backend, self._backend_key = self._backend, None, None
@@ -627,7 +622,6 @@ class _AutoCapture:
         self._log = log
         self._allow_foreground_activation = allow_foreground_activation
         self._maa: _MaaCapture | None = None
-        self._waiting_logged = False
 
     @property
     def selected_method(self) -> str | None:
@@ -646,25 +640,18 @@ class _AutoCapture:
                     allow_foreground_activation=self._allow_foreground_activation,
                 )
                 candidate.connect()
-            except Exception as error:
+            except Exception:
                 if candidate is not None:
                     candidate.close()
-                if not self._waiting_logged:
-                    self._log.info("Automatic Maa capture is waiting for the game window: %s", error)
-                    self._waiting_logged = True
-                return None
+                raise
             self._maa = candidate
-            self._waiting_logged = False
             self._log.info("Automatic capture candidate selected: Maa (%s)", candidate.selected_method)
         try:
             image = self._maa.grab()
-        except Exception as error:
+        except Exception:
             self._maa.close()
             self._maa = None
-            if not self._waiting_logged:
-                self._log.info("Automatic Maa capture is waiting for the game window: %s", error)
-                self._waiting_logged = True
-            return None
+            raise
         if image is not None and not image.isNull():
             return image
         self._maa.close()
@@ -702,8 +689,6 @@ class _MaaCapture:
         )
 
         dll_dir = self._plugin_dir / "native"
-        if not (dll_dir / "MaaWin32Screencap.dll").exists():
-            raise RuntimeError(f"MaaWin32Screencap.dll not found in {dll_dir}")
         if self._process:
             # Manually pinned capture process (e.g. a PS5 remote-play app): the game itself
             # does not run on this PC, so resolve the window through that process instead.
@@ -716,6 +701,8 @@ class _MaaCapture:
             hwnd = find_window_by_title(GAME_WINDOW_TITLE, accept=_is_game_window)
             if hwnd is None:
                 raise _CaptureWindowUnavailableError(f"Game window '{GAME_WINDOW_TITLE}' not found")
+        if not (dll_dir / "MaaWin32Screencap.dll").exists():
+            raise RuntimeError(f"MaaWin32Screencap.dll not found in {dll_dir}")
         methods = SCREENCAP_METHOD_MASKS.get(self._mode)
         if methods is None:
             raise RuntimeError(f"Unknown capture mode '{self._mode}'")

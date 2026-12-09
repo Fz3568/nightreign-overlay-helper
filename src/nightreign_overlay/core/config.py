@@ -225,6 +225,9 @@ class ConfigStore(QObject):
     def __init__(self, path: Path, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.path = path
+        self.load_failed = False
+        self.load_backup: Path | None = None
+        self._save_error = False
         self._data: dict[str, Any] = {}
         self._groups: list[ConfigGroup] = []
         self._import_pending = False
@@ -361,9 +364,14 @@ class ConfigStore(QObject):
         try:
             self._write_document(self.path, self._data)
             self._dirty = False
+            if self._save_error:
+                log.info("Settings save recovered")
+                self._save_error = False
         except (OSError, yaml.YAMLError) as e:
-            log.exception("Failed to save settings to %s", self.path)
-            self.saveFailed.emit(str(e))
+            if not self._save_error:
+                self._save_error = True
+                log.exception("Failed to save settings to %s", self.path)
+                self.saveFailed.emit(str(e))
 
     def _load(self) -> None:
         if not self.path.exists():
@@ -375,12 +383,14 @@ class ConfigStore(QObject):
                 raise ValueError("top level must be a mapping")
             self._data = data
         except (OSError, yaml.YAMLError, ValueError) as e:
+            self.load_failed = True
             backup = self.path.with_name(f"{self.path.stem}.broken-{int(time.time())}{self.path.suffix}")
             try:
                 os.replace(self.path, backup)
             except OSError:
                 log.exception("Settings could not be read (%s); backup failed; original preserved", e)
             else:
+                self.load_backup = backup
                 log.error("Settings file could not be read (%s); moved to %s", e, backup)
             self._data = {}
 

@@ -207,6 +207,7 @@ class OverlayWindow(QWidget):
         self._programmatic_pos: QPoint | None = None
         self._position_ready = False
         self._drag_offset: QPoint | None = None
+        self._keep_game_focus = False
 
         self.setWindowTitle(title)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -292,6 +293,8 @@ class OverlayWindow(QWidget):
                 | Qt.WindowType.WindowTitleHint
                 | Qt.WindowType.WindowStaysOnTopHint
             )
+        if self._keep_game_focus:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
 
         position = self.pos()
         self._applying_mode = True
@@ -304,6 +307,20 @@ class OverlayWindow(QWidget):
             self._applying_mode = False
         self.update_visibility()
         self.update()
+
+    def set_keep_game_focus(self, enabled: bool) -> None:
+        enabled = enabled and self.manager.backend.supports_nonactivating_mouse
+        if enabled != self._keep_game_focus:
+            self._keep_game_focus = enabled
+            self.apply_window_mode()
+
+    def nativeEvent(self, event_type, message):
+        if self._keep_game_focus:
+            result = self.manager.backend.nonactivating_mouse_result(bytes(event_type), int(message))
+            if result is not None:
+                return True, result
+        # Returning false lets Qt dispatch the remaining native messages normally.
+        return False, 0
 
     def reset_position(self) -> None:
         default = self._default_position()
@@ -385,7 +402,19 @@ class OverlayWindow(QWidget):
         elif user_move and self._drag_offset is None and not self._applying_mode and self.isVisible():
             self._save_position()
 
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseDoubleClickEvent(event)
+            return
+        self._drag_offset = None
+        event.accept()
+        self._open_context_menu(event.globalPosition().toPoint())
+
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        event.accept()
+        self._open_context_menu(event.globalPos())
+
+    def _open_context_menu(self, position: QPoint) -> None:
         """The legacy open-settings / quit menu, plus any items registered in ``menu_extensions``."""
         menu = CheckableMenu(parent=self)
         menu.addAction(
@@ -412,7 +441,7 @@ class OverlayWindow(QWidget):
         # Legacy is_menu_opened: the menu takes the focus from the game, which must not hide its overlay.
         self.manager.foreground.set_ui_active("overlay_menu", True)
         try:
-            menu.exec(event.globalPos())
+            menu.exec(position)
         finally:
             self.manager.foreground.set_ui_active("overlay_menu", False)
             # Delete the menu while this overlay is alive: menus left as children were destroyed together

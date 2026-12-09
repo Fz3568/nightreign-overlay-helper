@@ -149,16 +149,22 @@ def _match_mask(
 ) -> float:
     """Best (lowest) TM_SQDIFF_NORMED score over the scales.
 
-    With ``threshold``, scales that provably cannot score below it are not matched; their bound is used
+    A mask without white pixels scores exactly 1.0 at every scale, so nothing is matched. With
+    ``threshold``, scales that provably cannot score below it are not matched either; their bound is used
     instead. That never changes whether the result is below the threshold, only how close a reported
     non-match is (a lower bound rather than the exact value).
     """
     score = float("inf")
     # ``image`` is a binary 0/255 mask.
-    image_energy = 255.0 * 255.0 * cv2.countNonZero(image) if threshold is not None else 0.0
+    white = cv2.countNonZero(image)
+    empty_mask = white == 0
+    image_energy = 255.0 * 255.0 * white
     for index, resized in enumerate(scaled_masks):
         if resized.shape[0] > image.shape[0] or resized.shape[1] > image.shape[1]:
             continue
+        if empty_mask:
+            # OpenCV returns 1.0 for a zero-energy image window with TM_SQDIFF_NORMED.
+            return 1.0
         if threshold is not None and index < len(energies):
             bound = score_lower_bound(image_energy, energies[index])
             if bound >= threshold + _BOUND_MARGIN:

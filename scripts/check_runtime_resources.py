@@ -18,11 +18,13 @@ from nightreign_overlay.core.paths import PACKAGE_DIR
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.plugin import PluginManager, PluginState
 from nightreign_overlay.plugins.audio.defaults import BUNDLED_CUES, BUNDLED_LOOP_AUDIO, SOUNDS_DIR
+from nightreign_overlay.plugins.day_timer.audio_detector import DayAudioDetector
 from nightreign_overlay.plugins.debuff_timer.detector import DebuffDetector
 
 EXPECTED_PLUGINS = {
     "art_timer",
     "audio",
+    "audio_capture",
     "capture",
     "commendation",
     "crosshair",
@@ -46,6 +48,9 @@ def main() -> None:
     plugins = PACKAGE_DIR / "plugins"
     if len(DebuffDetector(plugins / "debuff_timer/icons").templates) != 40:
         raise RuntimeError("Status meter icon templates are incomplete")
+    assets = plugins / "day_timer/audio_templates"
+    for length in (125, 250, 400):
+        DayAudioDetector(assets / "reference.npz", length, verifier_model=assets / "bell_verifier.onnx")
     for cue in BUNDLED_CUES.values():
         if not cue.path.is_file() or cue.path.stat().st_size == 0:
             raise RuntimeError(f"Missing bundled voice: {cue.filename}")

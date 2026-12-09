@@ -285,6 +285,35 @@ updates:
   checking: 正在检查…
   history_limited: 当前更新源仅提供近期版本。完整历史请通过 GitHub / Gitee / CNB 链接查看。
 
+diagnostics:
+  input_title: '部分热键不可用'
+  input_failed: '输入组件未启动。请检查键盘、鼠标或手柄权限，详情见应用日志。'
+  audio_title: '试听失败'
+  audio_failed: '请检查音频文件和播放设备，详情见应用日志。'
+  resources_missing: '识别资源缺失，请检查安装文件和应用日志。'
+  map_calibrate: '请先标定地图区域。'
+  map_region_changed: '地图区域已变化，请重新识别。'
+  map_capture: '未能截取地图区域。请打开游戏地图并检查标定。'
+  map_no_match: '未能识别该据点，请手动选择类型。'
+  p2p_title: '联机组件不可用'
+  p2p_failed: '请查看联机状态页和应用日志，确认联机组件已正确安装。'
+  capture_title: '截图不可用'
+  capture_failed: '截图后端多次失败。请检查截图设置和应用日志。'
+  capture_permission: '请在系统设置中允许此应用录制屏幕。'
+  settings_title: '设置读取失败'
+  settings_backup: '已使用默认设置。原设置已备份为 {name}。'
+  settings_no_backup: '已使用默认设置。备份失败，详情见应用日志。'
+  plugins_title: '部分功能未启动'
+  plugins_failed: '请查看以下功能的页面状态及应用日志。{names}'
+  title: '诊断通知'
+  just_now: '刚刚'
+  minutes_ago: '{count} 分钟前'
+  hours_ago: '{count} 小时前'
+  days_ago: '{count} 天前'
+  playtime_title: '队友游戏时长'
+  playtime_failed: '暂时无法连接 Steam 社区获取队友时长。详情见应用日志。'
+  profile_timeout: 'Steam 主页加载超时，请稍后重试。'
+
 game_detection:
   launched: 检测到黑夜君临已启动，悬浮窗与识别已开始工作
   closed: 黑夜君临已关闭，助手在托盘中等待下次启动
