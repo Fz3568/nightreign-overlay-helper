@@ -252,9 +252,10 @@ def run_frames(manager, events, stub, frame_type, frames: list[QImage], count: i
         subscription.handler = timed
 
     # Record the shop menu from the first frame so the shop guide matches like a configured install.
-    shop = manager.get("shop_guide").plugin
-    stub.frame = frame_type(frames[0], time.monotonic())
-    shop.record_template()
+    shop = manager.get("shop_guide")
+    if shop is not None and shop.plugin is not None:
+        stub.frame = frame_type(frames[0], time.monotonic())
+        shop.plugin.record_template()
 
     map_plugin = manager.get("map_detect").plugin
     worker_ms: list[float] = []
