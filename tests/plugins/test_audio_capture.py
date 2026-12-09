@@ -172,3 +172,47 @@ def test_streaming_bell_matches_across_packets_and_resets_on_source_change(lengt
     assert hits[0].captured_at == pytest.approx(target_at, abs=1 / 3000)
     hits = [hit for event in packets(11) for hit in engine.feed(event, 0.95)]
     assert len(hits) == 1
+
+
+def test_capture_waits_for_the_game_window(tmp_path, monkeypatch, qapp):
+    """While the game is closed no helper runs or retries; it starts once the game window appears."""
+    from nightreign_overlay.core.app_config import AppConfig
+    from nightreign_overlay.core.game_window import ForegroundPolicy, GameWindowMonitor
+    from tests.support.platform import FakeBackend
+
+    store = ConfigStore(tmp_path / "settings.yaml")
+    backend = FakeBackend()
+    backend.game_open = False
+    events = EventBus()
+    monitor = GameWindowMonitor(backend, events)
+    policy = ForegroundPolicy(store.bind(AppConfig, "app"), monitor)
+    services = ServiceRegistry()
+    services.register(ForegroundPolicy, policy)
+    ctx = PluginContext("audio_capture", tmp_path, store, Translator("zh_CN"), services, events)
+    plugin = AudioCapturePlugin(ctx)
+    plugin.on_load()
+    started: list[bool] = []
+    monkeypatch.setattr(
+        audio_capture_plugin,
+        "sys",
+        SimpleNamespace(platform="win32", getwindowsversion=lambda: SimpleNamespace(build=22631)),
+    )
+    monkeypatch.setattr(audio_capture_plugin, "helper_path", lambda: tmp_path / "missing.exe")
+    monkeypatch.setattr(plugin, "_failure", lambda details: started.append(True))
+    try:
+        monitor._poll()
+        plugin.on_activate()
+        plugin.acquire_stream("day_timer")
+        assert started == [] and plugin._helper is None and not plugin._retry.isActive()
+        assert plugin._status == "waiting"
+        backend.game_open = True
+        monitor._poll()  # the game launched: capture starts (here: the missing helper is reported)
+        assert started == [True]
+        backend.game_open = False
+        plugin._retry.start(1000)
+        monitor._poll()  # closed again: retries stop
+        assert not plugin._retry.isActive() and plugin._status == "waiting"
+    finally:
+        plugin.on_deactivate()
+        ctx.release()
+        delete_qobjects(plugin)

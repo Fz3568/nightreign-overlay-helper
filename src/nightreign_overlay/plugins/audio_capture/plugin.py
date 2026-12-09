@@ -16,6 +16,7 @@ from PyQt6.QtMultimedia import QMediaDevices
 from PyQt6.QtWidgets import QLabel, QWidget
 from qfluentwidgets import ComboBox, FluentIcon, SettingCard, isDarkTheme, qconfig
 
+from nightreign_overlay.core.game_window import ForegroundPolicy
 from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
 from nightreign_overlay.plugins.audio_capture.api import AUDIO_SAMPLE_RATE, AudioCaptureApi, AudioCaptured
@@ -143,6 +144,10 @@ class AudioCapturePlugin(Plugin):
         for item in (self.config.mode, self.config.process, self.config.endpoint):
             item.valueChanged.connect(self._configuration_changed)
             self.ctx.on_cleanup(lambda item=item: item.valueChanged.disconnect(self._configuration_changed))
+        policy = self.ctx.services.get(ForegroundPolicy)
+        if policy is not None:
+            policy.changed.connect(self._on_policy_changed)
+            self.ctx.on_cleanup(lambda: policy.changed.disconnect(self._on_policy_changed))
         self._start()
 
     def on_deactivate(self) -> None:
@@ -182,8 +187,26 @@ class AudioCapturePlugin(Plugin):
         endpoint = self.config.endpoint.value
         return ["--endpoint", endpoint] if endpoint else ["--endpoint"]
 
+    def _running_allowed(self) -> bool:
+        """False while "only while the game is running" applies and no game window exists."""
+        policy = self.ctx.services.get(ForegroundPolicy)
+        return policy is None or policy.running_allowed
+
+    def _on_policy_changed(self) -> None:
+        # Without the game there is nothing to listen to: no helper restarted every second while waiting
+        # for nightreign.exe, and no system mix analysed in device mode.
+        if self._running_allowed():
+            if self._helper is None and not self._retry.isActive():
+                self._start()
+        elif self._helper is not None or self._retry.isActive():
+            self._stop()
+            self._status = "waiting"
+
     def _start(self) -> None:
         if not self._active or not self._owners or self._helper is not None:
+            return
+        if not self._running_allowed():
+            self._status = "waiting"
             return
         if sys.platform != "win32" or (
             self.config.mode.value == "process" and sys.getwindowsversion().build < 20348

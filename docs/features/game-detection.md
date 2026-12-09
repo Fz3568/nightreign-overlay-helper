@@ -22,6 +22,7 @@
 
 - `GameWindowMonitor` 每 500 ms 检查标题包含 `ELDEN RING NIGHTREIGN` 的顶层窗口，Windows 上还要求其进程为 `nightreign.exe`（无法查询进程时沿用仅标题判断），避免浏览器或 Steam 页面误判。状态变化时发布 `GameWindowChanged(open)`。
 - `app.only_while_game_running`（默认开启，设置项「仅在游戏运行时工作」）：游戏窗口不存在时 `ForegroundPolicy.running_allowed` 为假——所有悬浮窗隐藏（透明与普通窗口模式均适用，且没有主界面例外，因此调整悬浮窗位置需在游戏运行时进行），快捷键忽略，截图与识别暂停；首次轮询前视为未知，不做限制。使用远程串流等本机无游戏窗口的方式时可关闭此项。
+- 音频采集同样遵守 `running_allowed`：游戏未运行时不启动、不重试辅助程序（进程回环模式原本每秒重启一次等待 `nightreign.exe`，设备模式原本持续分析系统混音），游戏窗口出现后自动开始。
 - 游戏启动或关闭时：地图识别清空当前地形并重新进入待识别状态；缩圈计时在游戏关闭时清空倒计时；商店速查清空菜单状态。识别本身无需手动触发。
 - `app.notify_game_detected`（默认开启）：游戏启动／关闭时显示托盘通知。
 

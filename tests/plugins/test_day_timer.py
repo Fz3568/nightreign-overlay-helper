@@ -729,7 +729,8 @@ def test_closing_the_game_resets_the_countdown(
     from nightreign_overlay.plugins.day_timer.api import DayPhaseChanged
 
     plugin, _clock = _timer_plugin(store, tmp_path, monkeypatch)
-    plugin._label = label = day_timer_plugin.QLabel()
+    hud = day_timer_plugin._DayTimerHud(plugin.config.day_period_seconds.value, "")
+    plugin._hud, plugin._progress = hud, hud.segments
     phases: list[DayPhaseChanged] = []
     plugin.ctx.subscribe(DayPhaseChanged, phases.append)
     plugin._start_day(2)
@@ -737,8 +738,10 @@ def test_closing_the_game_resets_the_countdown(
     assert plugin.day == 2
     plugin._on_game_window_changed(GameWindowChanged(False))
     assert (plugin.day, plugin.phase, plugin._phase_started) == (None, None, None)
-    assert label.text() == plugin.ctx.tr("hud.waiting")
+    assert hud.label.text() == plugin.ctx.tr("hud.waiting")
+    assert all(segment.value() == 0 for segment in hud.segments)
     assert phases[-1] == DayPhaseChanged(None, None)
     count = len(phases)
     plugin._on_game_window_changed(GameWindowChanged(False))  # nothing to reset twice
     assert len(phases) == count
+    plugin._hud = None
